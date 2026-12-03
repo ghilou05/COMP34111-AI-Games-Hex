@@ -69,4 +69,25 @@ class FastBoard:
         self.cells[cell] = colour
 
     
-        
+    def red_has_won(self):
+        """True if Red has a chain from the top row to the bottom row."""
+        visited = [False] * (SIZE * SIZE)
+        stack = []
+
+        # 1. start from every Red stone in the top row
+        for i in range(SIZE):
+            if self.cells[i] == RED:
+                stack.append(i)
+                visited[i] = True
+
+        # 2. keep following Red neighbours
+        while stack:
+            cell = stack.pop()
+            if cell >= index(SIZE - 1, 0):          # reached the bottom row?
+                return True
+            for n in NEIGHBOURS[cell]:
+                if not visited[n] and self.cells[n] == RED:
+                    visited[n] = True
+                    stack.append(n)
+
+        return False
