@@ -9,6 +9,7 @@ cell (x, y) is index x * 11 + y.
 Provides: neighbour table, empty_cells, play, rollout, red_has_won.
 
 """
+import random
 
 SIZE = 11
 EMPTY = 0
@@ -91,3 +92,21 @@ class FastBoard:
                     stack.append(n)
 
         return False
+
+    
+    def rollout(self, to_move):
+        """Play out the rest of the game randomly; return True if Red wins.
+
+        Works on a copy, so the board the tree is exploring is not changed.
+        """
+        sim = FastBoard()
+        sim.cells = self.cells.copy()      # cheap list copy, self stays untouched
+        empties = sim.empty_cells()
+        random.shuffle(empties)
+
+        colour = to_move
+        for cell in empties:
+            sim.play(cell, colour)
+            colour = BLUE if colour == RED else RED # switch to the other colour
+
+        return sim.red_has_won()
