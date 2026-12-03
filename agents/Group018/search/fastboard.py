@@ -10,6 +10,7 @@ Provides: neighbour table, empty_cells, play, rollout, red_has_won.
 
 """
 import random
+from src.Colour import Colour
 
 SIZE = 11
 EMPTY = 0
@@ -110,3 +111,16 @@ class FastBoard:
             colour = BLUE if colour == RED else RED # switch to the other colour
 
         return sim.red_has_won()
+
+    @classmethod
+    def from_engine_board(cls, board):
+        """Build a FastBoard from the engine's Board."""
+        fb = FastBoard()
+        for x in range(SIZE):
+            for y in range(SIZE):
+                colour = board.tiles[x][y].colour
+                if colour == Colour.RED:
+                    fb.cells[index(x, y)] = RED
+                elif colour == Colour.BLUE:
+                    fb.cells[index(x, y)] = BLUE
+        return fb
