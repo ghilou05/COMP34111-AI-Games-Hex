@@ -33,6 +33,7 @@ class BoardState:
     def legal_moves(self) -> list[Move]:
         """Empty cells only; swap is excluded (handled in MyAgent)."""
         moves: list[Move] = []
+        # TODO: This is O(n^2) complexity, we should optimise this for speed
         for row in self._board.tiles:
             for tile in row:
                 if tile.colour is None:
