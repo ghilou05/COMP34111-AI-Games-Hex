@@ -15,7 +15,9 @@ from __future__ import annotations
 
 from src.Colour import Colour
 
-EMPTY, RED, BLUE = 0, 1, 2
+EMPTY = 0
+RED = 1
+BLUE = 2
 
 # The six neighbours of a hex cell, as (row change, column change).
 # Same order and values as the displacements in src/Tile.py.
