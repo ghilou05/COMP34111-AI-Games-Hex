@@ -52,7 +52,7 @@ def edge_carriers(x: int, y: int, me: int, size: int) -> list[tuple[tuple[int, i
         if y == 1:
             pairs.append(((x, 0), (x + 1, 0)))
         if y == size - 2:
-            pairs.append(((x, size - 1)))
+            pairs.append(((x, size - 1), (x - 1, size - 1)))
     return [(c1, c2) for c1, c2 in pairs if _on_board(*c1, size) and _on_board(*c2, size)]
 
 def _other_cell(cut, c1, c2, grid):
