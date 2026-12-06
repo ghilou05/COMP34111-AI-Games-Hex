@@ -31,18 +31,18 @@ def to_grid(state) -> list[list[int]]:
     to_int = {None: EMPTY, Colour.RED: RED, Colour.BLUE: BLUE }
     return [[to_int[tile.colour] for tile in row] for row in state.board.tiles]
 
+def my_colour(state) -> int:
+    """
+    The colour whose turn it is (us), as RED (1) or BLUE (2).
+    """
+    return RED if state.to_play == Colour.RED else BLUE
+
 def other(colour: int) -> int:
     """
     Returns the opposing colour to the input, i.e.
     RED -> BLUE, BLUE -> RED
     """
     return BLUE if colour == RED else RED
-
-
-def my_colour(state) -> int:
-    """BoardState.to_play -> grid colour int."""
-    return RED if state.to_play == Colour.RED else BLUE
-
 
 def neighbours(x: int, y: int, size: int):
     """
