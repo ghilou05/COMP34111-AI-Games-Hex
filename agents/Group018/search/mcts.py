@@ -3,6 +3,9 @@ import random
 import time
 
 from agents.Group018.search.fastboard import FastBoard, RED, BLUE
+from agents.Group018 import config
+from agents.Group018.knowledge.rollout import bridge_rollout
+
 
 C = 1.4   # exploration constant
 
@@ -53,7 +56,10 @@ def search(root_board, to_move, budget_sec):
             colour = other(colour)
 
         # 3. SIMULATE: one random playout
-        red_won = board.rollout(colour)
+        if config.USE_BRIDGE_ROLLOUT:
+            red_won = bridge_rollout(board.cells, colour)
+        else:
+            red_won = board.rollout(colour)
 
         # 4. BACKPROPAGATE: walk up to the root
         winner = RED if red_won else BLUE
