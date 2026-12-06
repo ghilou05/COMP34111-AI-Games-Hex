@@ -140,8 +140,8 @@ def summarise(rows: list[dict], name_a: str, name_b: str) -> str:
         f"{n} games: {name_a} vs {name_b}",
         f"{name_a} win rate: {100 * rate:.1f}%  (95% range {100 * max(0, rate - half):.1f}% "
         f"to {100 * min(1, rate + half):.1f}%)",
-        f"  as player 1 (Red): {pct(sum(won(r, name_a) for r in as_p1), len(as_p1))} of {len(as_p1)}",
-        f"  as player 2 (Blue): {pct(sum(won(r, name_a) for r in as_p2), len(as_p2))} of {len(as_p2)}",
+        f"  when it moved first: {pct(sum(won(r, name_a) for r in as_p1), len(as_p1))} of {len(as_p1)}",
+        f"  when it moved second: {pct(sum(won(r, name_a) for r in as_p2), len(as_p2))} of {len(as_p2)}",
         f"Swaps: {sum(str(r['swapped']) == 'True' for r in rows)}",
         f"Non-WIN endings: {failures if failures else 'none'}",
         f"Rule warnings: {sum(int(r['warnings']) for r in rows)}",
