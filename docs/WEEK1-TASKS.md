@@ -1,16 +1,16 @@
 # Week 1 tasks (Group 18)
 
-Derived from [`research/2026-11-26-four-week-team-plan.md`](../research/2026-11-26-four-week-team-plan.md) (calendar §5, epics §7, pre-flight §1).  
+Derived from [`docs/research/2026-11-26-four-week-team-plan.md`](research/2026-11-26-four-week-team-plan.md) (calendar §5, epics §7, pre-flight §1).  
 **Week 1 window:** 26 Nov – 2 Dec.
 
 Use this if GitHub Issues is off on the course fork. To import to GitHub: **Settings → General → Issues → Enable**, then run the commands in [Import to GitHub Issues](#import-to-github-issues) or paste titles into the issue form.
 
 | Status | Owner | Task | Done when |
 |--------|-------|------|-----------|
-| ☐ | **A** Abs | Docker `linux/amd64` + team dev setup | All four run `python3 Hex.py` vs Naive in container |
-| ☐ | **A** | Scaffold `agents/Group018/` (`cmd.txt`, `MyAgent`, `config.py`, package tree) | `check_submission.py 18` can find folder/cmd |
-| ☐ | **A** | `core.BoardState` + publish integration contract | Round-trip unit test; API frozen by **Wed W1** |
-| ☐ | **A** | `MyAgent` legal play vs NaiveAgent | Full game both colours, no CRASH/TIMEOUT/BAD_MOVE |
+| ☑ | **A** Abs | Docker `linux/amd64` + team dev setup | All four run `python3 Hex.py` vs Naive in container |
+| ☑ | **A** | Scaffold `agents/Group018/` (`cmd.txt`, `MyAgent`, `config.py`, package tree) | `check_submission.py 18` can find folder/cmd |
+| ☑ | **A** | `core.BoardState` + publish integration contract | Round-trip unit test; API frozen by **Wed W1** |
+| ☑ | **A** | `MyAgent` legal play vs NaiveAgent | Full game both colours, no CRASH/TIMEOUT/BAD_MOVE |
 | ☐ | **B** Laymoi | `search/` skeleton MCTS (UCT, random rollouts) | 10 games without crash |
 | ☐ | **B + C** | Agree Stage 1 **time-budget** constants (pre-flight #10) | Documented in `config.py` / minutes |
 | ☐ | **C** Ghiles | Root **win/block** in `knowledge/` | Unit tests: win in 1, block in 1 |
@@ -38,3 +38,13 @@ gh issue create --repo ghilou05/COMP34111-AI-Games-Hex \
 ```
 
 See plan epic table for Stage 1 items that spill into week 2 (two-distance, opening book, parallel MCTS, etc.).
+
+---
+
+## Manager protocol (Abs + Cursor)
+
+- **One issue at a time** — strict order in the table above; do not scaffold `Group018` until Issue #1 is accepted.
+- **Subagents run in the background** — manager dispatches with acceptance criteria; you keep working in the main chat; review output/PR when the worker finishes.
+- **Queue:** #1 Docker/dev → #2 scaffold → #3 `core` + **integration contract v0.1** → #4 legal `MyAgent` → tick rows in this file.
+
+**Integration contract timing:** not after all week-1 issues. Publish **`docs/GROUP018-CONTRACT.md` (or equivalent) right after Issue #3** when `core` function names exist — **target Wed W1**. Revise only with team agreement; B/C/D branch after v0.1 is on `main`.

@@ -1,135 +1,153 @@
-# Group 18 — speaker notes (target **9:30** talk + buffer)
+# Group 18 — speaker notes (rubric-aligned)
 
-**Total slides:** 13 (drop slide 12 in rehearsal if over 10:00).
+**Target:** **9:30** talk (+ Q&A if any) · **13 live slides** (skip slide 14 references in the room).  
+**Outline:** [`2026-12-08-rubric-aligned-outline.md`](./2026-12-08-rubric-aligned-outline.md) · **Script core:** research memo §3.  
+**Slides:** [`2026-12-08-slides.md`](./2026-12-08-slides.md)
 
 | Speaker | Slides | ~Time |
 |---------|--------|-------|
-| Abdullah | 1–2, 3 (partial), 4, 11, 13 | ~3:30 |
-| Laymoi | 7–8 | ~2:30 |
-| Ghiles | 9–10 | ~2:30 |
-| Idris | 12 | ~1:30 |
-| All | 5–6 | ~1:00 shared |
+| Abdullah | 1–3, 8–10, 12–13 | ~4:15 |
+| Laymoi | 4 (+ engineering row on 9) | ~2:15 |
+| Ghiles | 5, 11 (+ algorithm row on 9) | ~2:30 |
+| Idris | 6–7 (+ student row on 9) | ~2:00 |
+| Shared | 9 (handoffs) | ~0:30 |
 
-Use **9:30** as the internal stopwatch target.
+**Pace:** ~40–50 s/slide average; slides 4–6 carry extra understanding — do not rush the “why.”
 
----
-
-## Slide 1 — Title (~0:30) · Abdullah
-
-**Say:** We’re Group 18. Our bot combines Monte Carlo tree search with Hex-specific knowledge, following the MoHex research line. We also plan optional offline distillation into a small student network, used only as a search prior if experiments justify it. We’ll each cover a slice of that pipeline.
-
-**Don’t:** Read the bullet list verbatim.
+**Handoffs:** Name the next speaker. Example: “Ghiles will explain where Hex knowledge sits relative to rollouts.”
 
 ---
 
-## Slide 2 — Constraints (~1:00) · Abdullah
+## Slide 1 — Title (~0:25) · Abdullah
 
-**Say:** Hex is a connection game on 11×11. Red connects top to bottom, Blue left to right. The coursework engine gives us five minutes total per player, eight CPUs, and we cannot search while the opponent thinks. The pie rule means Blue can swap on turn two, so openings are part of the AI problem, not just search depth.
+**Say:** We are Group 18. We are presenting our **planned approach** to a competitive 11×11 Hex agent under coursework constraints: five minutes per player, eight CPUs, no GPU. The plan follows the published MoHex research line, but we are deliberately selective about what we implement. Laymoi covers search, Ghiles Hex knowledge, Idris the optional learning loop.
 
-**Point at:** board diagram and table.
-
----
-
-## Slide 3 — Staged roadmap (~1:00) · Abdullah
-
-**Say:** We staged work so we always have something submittable. Stage one is parallel MCTS plus tactics, bridge saving, evaluation, and opening policy — that’s the 14 December safety submit. Stage two is our own slow MCTS generating training data; stage two-b trains a small student. Stage three reinforcement learning is stretch only. The config flag `USE_STUDENT` defaults off so we never risk illegal play or regressions at marking time.
+**Don’t:** Demo code or claim tournament strength.
 
 ---
 
-## Slide 4 — Architecture (~1:00) · Abdullah
+## Slide 2 — Constraints (~0:50) · Abdullah
 
-**Say:** One public class, `MyAgent`, calls internal packages. Core owns board copies and legality. Knowledge answers “must I respond now?” and “how good is this position?” Search owns UCT. Machine learning is optional and loaded only if we enable the flag. This layout let four people work on branches without breaking submission checks.
+**Say:** Hex has a huge branching factor and no hand-crafted evaluation like chess. Strong programs for fifteen years have been MCTS players with Hex-specific knowledge. Our constraints force architecture: we need **anytime** search because the clock is finite; we use **root parallelism** because we get eight cores and cannot ponder on the opponent’s turn; the **pie rule** means openings and swap policy are part of the AI, not an afterthought. No GPU means we cannot put a CNN at every node — any learning must be cheap at match time.
 
----
-
-## Slide 5 — Literature → decisions (~0:45) · **Anyone** (rehearse handoff)
-
-**Abdullah opens:** We’re not listing papers for marks — each citation changed a design choice.
-
-**Ghiles:** MoHex convinced us that Hex programs need virtual-connection style knowledge, not raw simulation count. We implemented bridges first rather than porting full H-search.
-
-**Laymoi:** Two-distance literature informs our evaluator and future rollout bias; we shipped a simpler distance model first because it’s testable in isolation.
-
-**Idris:** MoHex 2.0 and Gao’s CNN work justify a student prior at the root, not neural inference inside every rollout — that would blow our time budget.
+**Point at:** table rows as you speak.
 
 ---
 
-## Slide 6 — Move pipeline (~0:45) · Laymoi or Abdullah
+## Slide 3 — Staged plan (~0:55) · Abdullah
 
-**Say:** Each turn: handle swap rules and booked openings; then immediate win or block; only then run MCTS for whatever time the clock allows. Later, an optional prior reshapes root child order — never the legality layer.
-
-**Gesture:** top-to-bottom flow on slide.
+**Say:** We staged work so we always have something submittable by the **real deadline — Friday 18 December, 2 p.m.** — bot plus signed approach PDF. Stage one is parallel MCTS plus tactics, VC-lite bridges, evaluation, and opening policy; that is what we ship even if later stages slip. Monday **14 December** is only the optional **dry-run**: if we submit early, staff check the bot runs on their machine — it is not the final due date. Stage two is our **own** slow search as a teacher. Stage two-b trains a small student on root visit distributions. Stage three is stretch RL only if two-b wins A/B. `USE_STUDENT` defaults off.
 
 ---
 
-## Slide 7 — MCTS (~1:30) · Laymoi
+## Slide 4 — Stage 1 search (~1:45) · Laymoi
 
-**Say:** Standard UCT loop: select by upper confidence bound, expand one new child, random rollout, backpropagate wins. We use exploration constant 1.4 as a starting point — we’ll compare alternatives once batch games run. Search is anytime: we loop until the per-move budget expires, but we always complete the current iteration so the tree isn’t left inconsistent. `best_move` converts engine state to a fast board, runs search, returns coordinates.
+**Say (Approach):** The core loop is UCT on a fast board. Eight workers each run independent trees; we merge visit counts at the root so we avoid lock contention on a shared tree — Chaslot et al. report root parallelization as a strong multicore strategy. Rollouts shuffle-fill empty cells and check connectivity **once** at the end, as Arneson et al. describe — that is cheaper and statistically equivalent for winners. The **only** rollout tactic we commit to is **savebridge**: if the opponent cuts one carrier of a two-bridge, we reply on the other. MoHex’s ablation suggests that alone is worth on the order of **a hundred Elo**, while putting heavier connection reasoning **inside** rollouts made play **worse** in their experiments.
 
-**If asked:** RAVE / progressive bias — planned after bridge playouts are wired into rollouts.
+**Say (Understanding U1):** UCT is an anytime bandit planner: we can stop at the deadline and still trust the tree. We return the **most-visited** child, not the highest mean win rate, because visits are stabler for rare children — MoHex 2.0 only **extends** search when those two disagree.
 
----
-
-## Slide 8 — FastBoard (~1:00) · Laymoi
-
-**Say:** `BoardState` deep-copies engine tiles — correct for one move per turn, too heavy inside thousands of rollouts. FastBoard is a flat integer array with a precomputed neighbour table. Rollouts copy one list, play random moves, test Red connectivity with a DFS from the top row. That’s our main software-engineering optimisation so far.
+**If asked:** RAVE is optional — shuffle-fill gives AMAF for free; we will A/B RAVE on/off (E3).
 
 ---
 
-## Slide 9 — Hex knowledge (~1:30) · Ghiles
+## Slide 5 — Hex layer (~1:50) · Ghiles
 
-**Say:** Tactics scan empty cells for immediate win or single-threat block — O(n²) but only once at the root. Bridges are the smallest virtual connection: two stones sharing carrier cells; if the opponent cuts one carrier, we play the other. Edge bridges attach to the board edge the same way. Evaluation uses shortest-path “distance to connect” from each edge; positive score means we’re closer. We’ll use closeness to allocate more time when the game is tight — not learned, rule-based time management.
+**Say (Approach):** Before MCTS we scan for immediate win or single-threat block. Bridges are **virtual connections of depth two**: two stones with two empty carriers; the opponent cannot cut both. Anshelevich formalises that; we implement a **VC-lite** — bridges and edge templates with a **per-node time budget**, not full hierarchical H-search, which is incomplete and slow. Evaluation starts as one-distance BFS to connecting edges; we plan a **two-distance** upgrade from Queenbee: use the second-best neighbour distance so a centre stone does not falsely look harmless and so two-bridges are respected implicitly. Pawlewicz et al. warn that full VC sets can **explode** and cripple MCTS at tournament limits — that justifies the cap.
 
-**Visual:** sketch bridge with two carrier cells on board edge.
+**Say (Understanding U2–U3):** Knowledge is **expensive per rollout** but cheap **once per tree node**, which is why eval and VC-lite live in the tree, not in thousands of playouts. For time, we adopt MoHex 2.0’s **extend-on-unstable** rule: if the most-visited move is not the highest win-rate move, we spend **half** the remaining slice **once**, then still play the most-visited move.
 
----
-
-## Slide 10 — Openings (~1:00) · Ghiles
-
-**Say:** Red avoids handing Blue an easy swap by not autoplaying the centre. Blue swaps only on turn two when Red’s first move is strategically strong — we encode that with edge-distance heuristics from Hex opening literature. Tests lock swap to turn two only so we don’t illegal-move ourselves out of marks.
+**Openings:** HexWiki gives heuristics — never swap provably bad replies; swap centre overplays. Eleven-by-eleven openings are **unsolved**, so we validate our swap map with a **121-opening sweep** (E8).
 
 ---
 
-## Slide 11 — Evidence (~1:00) · Abdullah
+## Slide 6 — Teacher & student (~1:35) · Idris
 
-**Say honestly:** We don’t yet have hundred-game win-rate tables — that’s scheduled this week with the bench module. We do have seventy-five automated tests across tactics, bridges, evaluation, and openings, and we’ve merged search and knowledge branches with those tests passing. Our committed protocol is at least one hundred games both colours, seeded CSV logs, and A/B comparison before we enable the student prior.
+**Say (Approach):** The teacher is not Benzene — it is our stage-one engine at a higher simulation budget playing itself with opening randomisation. We store the **full root visit histogram** as the training target. Expert Iteration shows that beats one-hot labels and is the right object to imitate if the student will sit inside MCTS. The student is a pattern table first, optionally a small CNN; at match time it supplies **ρ** in MoHex 2.0’s progressive bias **PB ∝ ρ/√(n+1)** so early simulations follow the prior and later simulations override mistakes. Gao’s MoHex-CNN results are our **scale reference** — they used a GPU and beat MoHex 2.0 — we expect a smaller CPU root-only prior, adopted only if experiment E9 clears Tier B.
 
-**Do not:** Claim win rates you haven’t measured.
-
----
-
-## Slide 12 — Student pipeline (~1:30) · Idris
-
-**Say:** Teacher is our own slow MCTS on many positions — no external engine until staff confirm policy. Student is a small CNN or pattern map trained offline in Colab; at match time it only suggests root move priors. If latency or strength doesn’t improve in A/B, we ship Stage one only. Reinforcement fine-tuning is optional week-four stretch.
+**Say (Understanding U4):** Guo et al. explicitly expect the net to be **weaker than** the planner; ExIt’s best imitator still lost many games to its teacher. That is why we never replace search with the net — only bias the root, with a hard fallback flag.
 
 ---
 
-## Slide 13 — Close (~0:30) · All
+## Slide 7 — Stretch & ceiling (~0:45) · Idris
 
-**Abdullah:** Staged plan, literature-backed, submission-safe.  
-**Laymoi:** Fast anytime search.  
-**Ghiles:** Hex tactics and connections.  
-**Idris:** Optional distillation with fallback.  
+**Say:** Stage three is expert-iteration-style self-play fine-tuning **only** if the student prior already wins at equal clock in Tier B. MoHex-3HNN is the literature ceiling — policy and value inside the tree — but forward passes are milliseconds even on a GPU, which is incompatible with our marking setup. We cite AlphaGo Zero as the template for **how** people train, not as what we ship in December.
+
+---
+
+## Slide 8 — Exclusions (~0:50) · Abdullah
+
+**Say:** We want markers to see **selectivity**, not ambition without bounds. Full H-search and DFPN solving are research-scale. GPU AlphaZero in the match loop is out of scope. We also **exclude** heavy rollout knowledge because the MoHex authors measured slowdown and sometimes harm. We are re-implementing a **high-ROI slice** of a fifteen-year line, not cloning MoHex.
+
+---
+
+## Slide 9 — Extras (~1:15) · All
+
+**Abdullah (~25 s):** The extras band rewards speed engineering and advanced method features **in the plan** — implemented or credibly planned. Left column is our hot path: flat board, shuffle-fill rollouts, eight-way root parallel, JSONL logging. Right column is method: savebridge, optional RAVE, progressive bias, capped VC-lite, two-distance in the tree.
+
+**Laymoi (~15 s):** One example — precomputed neighbour tables so each rollout step is array indexing, not graph allocation.
+
+**Ghiles (~15 s):** One example — VC-lite capped per node so search never stalls in connection enumeration.
+
+**Idris (~15 s):** One example — student invoked **once per move** at the root, not per expansion, so inference stays sub-second on CPU.
+
+---
+
+## Slide 10 — Five decision cards (~0:50) · Abdullah
+
+**Say:** Evidence marks reward papers **used to decide**, not listed. Each row on this slide is one choice: we picked savebridge rollouts because Arneson et al. measured it; unstable time extension because MoHex 2.0 defined it; VC-lite scope because Anshelevich defines bridges and Pawlewicz warns on explosion; two-distance because Queenbee’s eval encodes bridges; teacher visit targets and root student because ExIt, Gao, and Guo define the training and deployment pattern. Each maps to a named experiment ID in our journal.
+
+---
+
+## Slide 11 — Protocol (~0:55) · Ghiles
+
+**Say:** We do not have comprehensive results for this talk — by design. We do have a **protocol** copied from the Hex literature: one round is all 121 opening cells times two colours, 242 games, swap off for opening robustness; Tier A fixes simulations per move; Tier B fixes wall clock because a feature that wins at fixed sims but loses at equal time is rejected. We log paired seeds and CSV columns for throughput and neural milliseconds so student cost is visible. We need on the order of **four hundred to five hundred** games to resolve a modest win-rate edge.
+
+**Optional footnote:** Unit tests prove module correctness; they are not substitutes for these matches.
+
+---
+
+## Slide 12 — Honesty (~0:40) · Abdullah
+
+**Say:** We will not quote win rates we have not measured. After the presentation, the bench module runs E2, E4, E5, E8, and E9. We expect VC-lite to miss connections MoHex finds and our student to be smaller than published CNNs — saying that upfront is part of the approach grade.
+
+---
+
+## Slide 13 — Close (~0:35) · All
+
+**Abdullah:** Staged MoHex-line plan with explicit exclusions.  
+**Laymoi:** Anytime parallel search with cheap rollouts.  
+**Ghiles:** Hex tactics, VC-lite, two-distance, protocol.  
+**Idris:** Optional distillation with decaying prior and fallback.  
+
+**Say (if closing on experiments):** The letter codes are our journal experiment IDs — slide ten maps them to papers; slide eleven adds E8 opening sweep and the 242-game protocol. After today we run E2, E5, E4, E8, and E9 first.
 
 **Say:** Happy to take questions.
 
 ---
 
-## Q&A prep (not timed into 10 min)
+## Slide 14 — Backup references (not spoken)
 
-| Question | Short answer |
-|----------|----------------|
-| Why not full MoHex / VCs? | Time and team size; bridges + tactics give most of the idea; full H-search is out of scope. |
-| Why not AlphaZero? | Training and integration risk; CPU-only marking; we distil into a small prior instead. |
-| What experiments changed parameters? | C and openings validated by unit tests; UCT C and win-rate A/B planned with bench this week. |
-| What if student is slower? | Root-only, flag off by default; speed column in CSV before enable. |
-| What’s implemented today? | MCTS + knowledge modules merged; agent glue and benchmarks in progress. |
+Use only if an examiner asks for a full citation. Otherwise skip.
 
 ---
 
-## Presentation craft (applied)
+## Q&A crib sheet
 
-- **Slides:** keywords + diagrams; no paragraphs.
-- **You:** explain mechanisms and *why*, link back to rubric (literature, testing, optimisation).
-- **Pace:** ~45–60 s per slide; skip slide 12 if behind at 8:00.
-- **Handoffs:** name the next speaker (“Laymoi will cover search”).
+| Question | Short answer |
+|----------|----------------|
+| Why not full MoHex VCs? | Tournament-time explosion risk; we use capped VC-lite (Pawlewicz 2015). MoHex 2.0 credits much strength to the full VC engine — we approximate a subset. |
+| Most-visited vs best win rate? | Arneson 2010 / MoHex 2.0: play most visits; extend time when they disagree. |
+| One-distance vs two-distance vs lookahead? | Graph **path costs**, not 1–2 ply search. Two-distance uses second-best neighbour (Queenbee). |
+| H-search vs our VC-lite? | Full AND/OR H-search incomplete; we use bridge AND-rule + templates only. |
+| PUCT vs progressive bias? | MoHex-CNN found RAVE + progressive bias beat their PUCT variant; we follow MoHex 2.0 form first. |
+| What is implemented vs planned? | Integration on main: MCTS + knowledge modules; student and comprehensive bench post-presentation unless pilot E8 runs. |
+| Smoke tests vs evidence? | Smoke games sanity only; evidence band needs protocol + paper-linked decisions. |
+
+---
+
+## Delivery reminders
+
+- **Slides = cues**; you carry mechanisms and numbers.
+- **Never** imply 242-game results exist unless they do.
+- If **behind at 8:00**, shorten slide 7 and slide 9 member examples, not slide 4 or 5.
+- Rehearse **handoffs** once with a timer.

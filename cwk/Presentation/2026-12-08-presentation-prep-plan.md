@@ -13,7 +13,7 @@
 - **`main`:** normal week-2+ development (Laymoi/Ghiles ownership of search/knowledge integration).
 - **`presentation`:** short-lived — wired `MyAgent`, slide evidence, deck tweaks; merge or cherry-pick after 8 Dec, or abandon once `main` catches up.
 
-**Live demo:** **not** required by the rubric. Optional smoke games are only to populate slide 11 (“tests pass / N clean games”) and to avoid claiming a pipeline you have not run.
+**Live demo:** **not** required by the rubric. Optional smoke games are sanity only; slide 12 honesty slide — not the evidence story (protocol on slide 11).
 
 ## Phase 0 — Git merge (done on `main`)
 
@@ -81,12 +81,17 @@ Not required for Monday: bench CSV, teacher, CNN student (present as **planned**
 
 ## Phase 2 — Slide assets (~10 min deck)
 
+**Primary structure:** rubric order (Approach → Understanding → Extras → Evidence) — see [`2026-12-08-rubric-aligned-outline.md`](./2026-12-08-rubric-aligned-outline.md).  
+**Research:** [`docs/research/2026-12-06-presentation-rubric-maximization-research.md`](../../docs/research/2026-12-06-presentation-rubric-maximization-research.md).
+
 | Deliverable | Path |
 |-------------|------|
-| Slide bullets (Google Slides / copy-paste) | [`2026-12-08-slides.md`](./2026-12-08-slides.md) |
-| Speaker notes + timing | [`2026-12-08-speaker-notes.md`](./2026-12-08-speaker-notes.md) |
+| **Rubric-aligned outline (canonical)** | [`2026-12-08-rubric-aligned-outline.md`](./2026-12-08-rubric-aligned-outline.md) |
+| Slide source (rubric Blocks A→D) | [`2026-12-08-slides.md`](./2026-12-08-slides.md) |
+| Speaker notes (~9:30) | [`2026-12-08-speaker-notes.md`](./2026-12-08-speaker-notes.md) |
+| Google Slides / Gemini prompts | [`2026-12-08-google-slides-gemini-prompt.md`](./2026-12-08-google-slides-gemini-prompt.md) |
 
-**Build slides:** One idea per slide; diagrams for architecture, MCTS loop, bridge carrier; literature→decision table (not a paper list).
+**Build slides:** Upload `slides.md` + research memo to Drive → Gemini **Prompt A** in prompt pack → edit generated plan → QA checklist. Diagrams: hex constraints, stage pipeline, MCTS loop, bridge, teacher→student.
 
 **Cut list if running long:** Slide 10 (Stage 3 detail), extra literature row on slide 5.
 
