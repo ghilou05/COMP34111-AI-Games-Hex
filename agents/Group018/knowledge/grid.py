@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from src.Colour import Colour
 
+EMPTY, RED, BLUE = 0, 1, 2
+
 # The six neighbours of a hex cell, as (row change, column change).
 # Same order and values as the displacements in src/Tile.py.
 DIRS = [(-1, 0), (-1, 1), (0, 1), (1, 0), (1, -1), (0, -1)]
@@ -27,12 +29,18 @@ def to_grid(state) -> list[list[int]]:
     to_int = {None: EMPTY, Colour.RED: RED, Colour.BLUE: BLUE }
     return [[to_int[tile.colour] for tile in row] for row in state.board.tiles]
 
+def my_colour(state) -> int:
+    """
+    The colour whose turn it is (us), as RED (1) or BLUE (2).
+    """
+    return RED if state.to_play == Colour.RED else BLUE
+
 def other(colour: int) -> int:
     """
     Returns the opposing colour to the input, i.e.
     RED -> BLUE, BLUE -> RED
     """
-    return BLUE if colour == RED else reversed
+    return BLUE if colour == RED else RED
 
 def neighbours(x: int, y: int, size: int):
     """
