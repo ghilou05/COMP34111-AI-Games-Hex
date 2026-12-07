@@ -63,5 +63,5 @@ def search(root_board, to_move, budget_sec):
                 node.wins += 1
             node = node.parent
 
-    best = max(root.children, key=lambda ch: uct_value(ch, ch.visits))
+    best = max(root.children, key=lambda ch: ch.visits)
     return best.move
