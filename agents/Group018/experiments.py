@@ -1,0 +1,75 @@
+"""EXPERIMENT-ONLY agents for benchmarking. Never submitted (cmd.txt points at MyAgent).
+
+Each one is MyAgent with a single setting changed, so the bench can play
+them head-to-head against the real MyAgent:
+
+    "agents.Group018.experiments PlainRolloutAgent"   # bridge rollouts OFF
+    "agents.Group018.experiments BridgeRolloutAgent"  # bridge rollouts ON
+    "agents.Group018.experiments PureMCTSAgent"       # no knowledge code at all
+    "agents.Group018.experiments QuickAgent"          # 0.5 s per move
+    "agents.Group018.experiments LongThinkAgent"      # 3 s per move
+
+How the switch works: search/mcts.py reads config.USE_BRIDGE_ROLLOUT every
+rollout, and each agent runs in its own process with its own copy of
+config, so setting the flag here only affects this agent.
+Caveat: with Hex.py --debug, or on Windows, both agents share ONE process,
+so the flag would affect both. Run these experiments normally (or in Docker).
+"""
+
+from __future__ import annotations
+
+import random
+
+from agents.Group018 import config
+from agents.Group018.MyAgent import MyAgent
+from agents.Group018.core import BoardState
+from agents.Group018.search import best_move
+from src.Board import Board
+from src.Colour import Colour
+from src.Move import Move
+
+
+class PlainRolloutAgent(MyAgent):
+    """MyAgent with Laymoi's original plain random rollouts."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_BRIDGE_ROLLOUT = False
+
+
+class BridgeRolloutAgent(MyAgent):
+    """MyAgent with bridge-saving rollouts, whatever config.py says."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_BRIDGE_ROLLOUT = True
+
+
+class PureMCTSAgent(MyAgent):
+    """MCTS only: no opening book, no swap rule, no win/block check, and plain
+    rollouts. Measures how much the knowledge code adds."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_BRIDGE_ROLLOUT = False
+
+    def make_move(self, turn: int, board: Board, opp_move: Move | None) -> Move:
+        try:
+            state = BoardState.from_board(board, to_play=self.colour)
+            x, y = best_move(state, self.move_seconds)
+            return Move(x, y)
+        except Exception:
+            empties = [Move(t.x, t.y) for row in board.tiles for t in row if t.colour is None]
+            return random.choice(empties)
+
+
+class QuickAgent(MyAgent):
+    """MyAgent thinking 0.5 s per move instead of 1 s."""
+
+    move_seconds = 0.5
+
+
+class LongThinkAgent(MyAgent):
+    """MyAgent thinking 3 s per move (~180 s of the 300 s clock at most)."""
+
+    move_seconds = 3.0
