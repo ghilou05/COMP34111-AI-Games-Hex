@@ -7,7 +7,7 @@
 | Speaker | Slides | ~Time |
 |---------|--------|-------|
 | Abdullah | 1–3, 8–10, 12–13 | ~4:15 |
-| Laymoi | 4 (+ engineering row on 9) | ~2:15 |
+| Layomi| 4 (+ engineering row on 9) | ~2:15 |
 | Ghiles | 5, 11 (+ algorithm row on 9) | ~2:30 |
 | Idris | 6–7 (+ student row on 9) | ~2:00 |
 | Shared | 9 (handoffs) | ~0:30 |
@@ -20,7 +20,7 @@
 
 ## Slide 1 — Title (~0:25) · Abdullah
 
-**Say:** We are Group 18. We are presenting our **planned approach** to a competitive 11×11 Hex agent under coursework constraints: five minutes per player, eight CPUs, no GPU. The plan follows the published MoHex research line, but we are deliberately selective about what we implement. Laymoi covers search, Ghiles Hex knowledge, Idris the optional learning loop.
+**Say:** We are Group 18. We are presenting our **planned approach** to a competitive 11×11 Hex agent under coursework constraints: five minutes per player, eight CPUs, no GPU. The plan follows the published MoHex research line, but we are deliberately selective about what we implement. Layomi covers search, Ghiles Hex knowledge, Idris the optional learning loop.
 
 **Don’t:** Demo code or claim tournament strength.
 
@@ -40,7 +40,7 @@
 
 ---
 
-## Slide 4 — Stage 1 search (~1:45) · Laymoi
+## Slide 4 — Stage 1 search (~1:45) · Layomi
 
 **Say (Approach):** The core loop is UCT on a fast board. Eight workers each run independent trees; we merge visit counts at the root so we avoid lock contention on a shared tree — Chaslot et al. report root parallelization as a strong multicore strategy. Rollouts shuffle-fill empty cells and check connectivity **once** at the end, as Arneson et al. describe — that is cheaper and statistically equivalent for winners. The **only** rollout tactic we commit to is **savebridge**: if the opponent cuts one carrier of a two-bridge, we reply on the other. MoHex’s ablation suggests that alone is worth on the order of **a hundred Elo**, while putting heavier connection reasoning **inside** rollouts made play **worse** in their experiments.
 
@@ -84,7 +84,7 @@
 
 **Abdullah (~25 s):** The extras band rewards speed engineering and advanced method features **in the plan** — implemented or credibly planned. Left column is our hot path: flat board, shuffle-fill rollouts, eight-way root parallel, JSONL logging. Right column is method: savebridge, optional RAVE, progressive bias, capped VC-lite, two-distance in the tree.
 
-**Laymoi (~15 s):** One example — precomputed neighbour tables so each rollout step is array indexing, not graph allocation.
+**Layomi (~15 s):** One example — precomputed neighbour tables so each rollout step is array indexing, not graph allocation.
 
 **Ghiles (~15 s):** One example — VC-lite capped per node so search never stalls in connection enumeration.
 
@@ -117,7 +117,7 @@
 ## Slide 13 — Close (~0:35) · All
 
 **Abdullah:** Staged MoHex-line plan with explicit exclusions.  
-**Laymoi:** Anytime parallel search with cheap rollouts.  
+**Layomi:** Anytime parallel search with cheap rollouts.  
 **Ghiles:** Hex tactics, VC-lite, two-distance, protocol.  
 **Idris:** Optional distillation with decaying prior and fallback.  
 
