@@ -94,13 +94,15 @@
 
 ## Slide 10 — Five decision cards (~0:50) · Abdullah
 
-**Say:** Evidence marks reward papers **used to decide**, not listed. Each row on this slide is one choice: we picked savebridge rollouts because Arneson et al. measured it; unstable time extension because MoHex 2.0 defined it; VC-lite scope because Anshelevich defines bridges and Pawlewicz warns on explosion; two-distance because Queenbee’s eval encodes bridges; teacher visit targets and root student because ExIt, Gao, and Guo define the training and deployment pattern. Each maps to a named experiment ID in our journal.
+**Say:** Evidence marks reward papers **used to decide**, not listed. Each row has three parts: a **design choice**, the **paper that motivated it**, and an **E-number** — that is our label for a **planned A/B match study** on *our* bot, logged in CSV as `exp_id`. We are not reproducing MoHex’s Elo tables; the paper is the reason we built the feature, and the A/B is how we will keep or drop it under our five-minute clock. Example: **E2** is random rollouts versus savebridge at **equal time**, hundreds of paired games — same idea Arneson tested in MoHex, different engine and hardware.
+
+**Point at:** the footnote on the slide if markers look confused about E#.
 
 ---
 
 ## Slide 11 — Protocol (~0:55) · Ghiles
 
-**Say:** We do not have comprehensive results for this talk — by design. We do have a **protocol** copied from the Hex literature: one round is all 121 opening cells times two colours, 242 games, swap off for opening robustness; Tier A fixes simulations per move; Tier B fixes wall clock because a feature that wins at fixed sims but loses at equal time is rejected. We log paired seeds and CSV columns for throughput and neural milliseconds so student cost is visible. We need on the order of **four hundred to five hundred** games to resolve a modest win-rate edge.
+**Say:** Every **E-number** is the same shape: a hypothesis, two configurations arm A and B, usually we play the new build against the previous one, Tier A for fixed simulations and Tier B for fixed clock, enough games for a confidence interval, and a stop rule documented in the journal. We do not have comprehensive results for this talk — by design. The **match protocol** follows Hex papers: 121 openings times two colours is 242 games per round; Tier B matters because a tactic that wins at fixed sims but loses at equal time costs too much. CSV rows tie back to slide ten’s E IDs via `exp_id`.
 
 **Optional footnote:** Unit tests prove module correctness; they are not substitutes for these matches.
 
@@ -119,7 +121,7 @@
 **Ghiles:** Hex tactics, VC-lite, two-distance, protocol.  
 **Idris:** Optional distillation with decaying prior and fallback.  
 
-**Say (if closing on experiments):** The letter codes are our journal experiment IDs — slide ten maps them to papers; slide eleven adds E8 opening sweep and the 242-game protocol. After today we run E2, E5, E4, E8, and E9 first.
+**Say (if closing on experiments):** E-numbers are planned A/B studies, not paper test IDs — slide ten links each to a citation; slide eleven defines how we run them.
 
 **Say:** Happy to take questions.
 

@@ -89,7 +89,7 @@ Legend: **P** planned · **O** optional · **S** stretch (Stage 3).
 
 | Slide | Content | Speaker |
 |-------|---------|---------|
-| D1 | **Five decision cards** (mini-table): Decision → Paper → Test ID (E1–E5) | Abdullah |
+| D1 | **Five decision cards:** Decision → Paper → **Planned A/B** (`exp_id` E2, E5, …) | Abdullah |
 | D2 | **Protocol headline:** 121 openings × 2 colours = 242 games/round; Tier A (fixed sims) + Tier B (clock); CSV columns; paired seeds | Ghiles or Abdullah |
 | D3 | **Honesty:** “Comprehensive results after presentation; hypothesis for each A/B in journal.” | Abdullah |
 

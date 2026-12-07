@@ -56,6 +56,8 @@ Task: Add speaker notes to each slide using @2026-12-08-speaker-notes.md. Copy t
 
 ## Prompt C — Diagrams / images (per slide)
 
+**Can Gemini draw diagrams?** Yes — in Google Slides use **Ask Gemini → Create an image** (or “Generate image for this slide”). That is separate from “create slide from text”: one-shot slide prompts often cram illegible graphics, wrong Hex topology, or invented labels. Recommended: **text slide first (Prompt D), then image on that slide (Prompt C)**. You can also ask for diagram + text in one prompt; fact-check the graphic.
+
 ```
 Slide [N]: Create a simple flat vector-style diagram for this slide only. Use the description in @2026-12-08-slides.md visual spec. Colours: dark blue, white, amber accent. No text smaller than 18pt. Hex board on slide 2 must show Red connecting top-bottom and Blue left-right.
 ```
@@ -72,13 +74,36 @@ Suggested prompts:
 
 ## Prompt D — Single-slide mode (highest accuracy)
 
-For each slide `N` from 1 to 13:
+**What `---` means:** In `2026-12-08-slides.md`, a line that is only `---` is a **markdown divider** between slides (see line 7 of that file: “Copy each `---` block to one Google Slide”). Each slide is one chunk:
+
+1. Starts with `## Slide N — …`
+2. Ends at the **next** `---` line (do not put `---` on the Google Slide).
+
+**Example — Slide 1 chunk** (lines 13–20 in `slides.md`; this is what Gemini should turn into one slide):
+
+```markdown
+## Slide 1 — Title (Block A)
+
+**COMP34111 · Group 18 — Hex agent approach**
+
+*Planned method:* selective **MoHex-line** MCTS on **8 CPUs**, no GPU
+
+**Abdullah · Laymoi · Ghiles · Idris**
+```
+
+**Workflow:** For N = 1…13, either attach `@2026-12-08-slides.md` or **paste the Slide N chunk** into the prompt below.
 
 ```
-Task: Create exactly one new slide. Use the slide [N] section under ‘---’ in @2026-12-08-slides.md as the complete on-slide text. Do not add bullets. Match heading hierarchy from the markdown. Leave bottom third empty for a diagram if the markdown says Diagram.
+Task: Create exactly one new slide from the markdown below. Use it as the complete on-slide text (omit the ## Slide heading line or turn it into the slide title only). Do not invent content. Keep tables if present.
+
+If the chunk says Diagram: either (a) leave a clear empty area and I will add an image in a follow-up prompt, or (b) add a simple diagram yourself using Create an image — no invented numbers or paper names.
+
+[Paste ## Slide N section here]
 ```
 
-Then insert into deck in order.
+Then insert slides into the deck in order. Slides **2–6**: run **Prompt C** on the same slide after text is correct (or draw in Slides / export from Mermaid).
+
+**Slides without “Diagram” in the markdown:** use full slide for text/tables; no need to leave empty space.
 
 ---
 
