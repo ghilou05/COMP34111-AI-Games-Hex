@@ -107,3 +107,22 @@ class FastCAgent(MyAgent):
     """MyAgent on the compiled core thinking 0.25 s per move (speed marks)."""
 
     move_seconds = 0.25
+
+
+class MoHexSearchAgent(MyAgent):
+    """MyAgent with the MoHex-style search (#38): batch expansion, Fuego RAVE,
+    first-play urgency and pattern priors (search/patterns.txt if present)."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_MOHEX_SEARCH = True
+
+
+class NoPatternsAgent(MyAgent):
+    """MyAgent with MoHex-style search but uniform priors (patterns.txt ignored)."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        from agents.Group018.search import ccore
+        if ccore.AVAILABLE:
+            ccore.load_patterns(path="/nonexistent")
