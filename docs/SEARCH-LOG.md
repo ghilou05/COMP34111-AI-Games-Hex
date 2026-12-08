@@ -24,6 +24,49 @@ docker run --rm --platform linux/amd64 -v "$(pwd)":/home/hex -w /home/hex hex-bu
 `hex-build` just before making the submission `.tar`. The markers rebuild it
 with the same `build.sh` (docs/GAME.md, "Compiled code and build.sh").
 
+## Week 3b: MoHex-style search and pattern priors (#38)
+
+Sources: Huang, Arneson, Hayward, Müller, Pawlewicz, "MoHex 2.0: a
+pattern-based MCTS Hex player" (CG 2013), and the default search parameters
+in Benzene's `MoHexSearch.cpp` (the MoHex code base, LGPL-3). Only ideas and
+parameter values are used; all code and pattern weights here are our own.
+
+What MoHex does differently, and what we copied (`USE_MOHEX_SEARCH`):
+
+| MoHex 2.0 | Ours now | Config |
+|---|---|---|
+| No UCB exploration term (bias constant 0); exploration comes from RAVE and priors | `UCT_C` is not used in MoHex mode | |
+| RAVE with Fuego weighting: w = r / (n (1/2.12 + r/830) + r) | same | `MOHEX_RAVE_INIT`, `MOHEX_RAVE_FINAL` |
+| First-play urgency 0.35 for children with no data | same | `MOHEX_FPU` |
+| All children created at once after 10 visits; each starts at RAVE 0.5 over 8 games | same | `MOHEX_EXPAND` |
+| Progressive bias 2.47 * prior / sqrt(n + 1), prior from pattern weights | same, with our own weights | `MOHEX_PB` |
+| Pattern weights trained by Coulom's MM from ~35k games, 6/12/18-cell patterns | MM on our own C-core self-play, 6-cell patterns, local/global split | `bench/train_patterns.py` |
+| Pattern-weighted rollouts | not done: the paper reports only a slight gain at over 2x slower rollouts | |
+| Inferior cells, virtual connections, endgame solver | not done (future work) | |
+
+Pattern key (`bench/patterns.py`, `pattern_key` in `hexcore.c`): the 6
+neighbours of an empty cell, each empty / mine / theirs / my edge / their
+edge, seen by the player to move. Blue reads the board transposed, so one
+table serves both colours, and a pattern shares its key with its 180-degree
+rotation (both checked by tests). Local = touches the opponent's last move.
+
+Training: `bench/selfplay.py` with the C core (MoHex mode, 0.4 s per move,
+1 thread per worker) gave 4,396 positions from 72 games in 15 min on 2 CPUs.
+MM with a prior of 1 virtual win per pattern gives 1,017 weights in
+`search/patterns.txt`, loaded by `search/ccore.py` at start-up. More games
+will give better weights; rerun:
+
+```bash
+python3 -m agents.Group018.bench.selfplay --games 400 --workers 8 --budget 0.4 --out teacher_data/sp.jsonl
+python3 -m agents.Group018.bench.train_patterns teacher_data/sp.jsonl
+```
+
+(set `SEARCH_THREADS = 1` while generating so 8 workers don't fight over CPUs.)
+
+Results (1 s/move cap, 2-CPU sandbox):
+- MoHex-style search (uniform priors) vs W3 search: **10-0**
+- MoHex-style search + our patterns vs uniform priors: **8-4** (67%, 12 games; 95% range 40% to 93%, so promising, not proven: more self-play data should help)
+
 ## Week 3: compiled core (#28-#36)
 
 | Issue | Change | Flag in `config.py` |
