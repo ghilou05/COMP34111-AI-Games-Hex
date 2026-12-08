@@ -5,6 +5,8 @@ Measures, on whatever machine it runs on:
   2. MCTS iterations per second (sum of root visits / time) on an empty
      board and on a mid-game board
   3. old engine-board rollouts per second, for the before/after comparison
+  4. the compiled core (search/libhexcore.so, if built): rollouts/s and
+     MCTS iterations/s on 1 thread and on all threads (#29-#31)
 
 Run from the repo root, ideally inside the course Docker image (amd64, 8 CPUs),
 because that is what the marking machine looks like:
@@ -27,6 +29,7 @@ try:
     from agents.Group018.knowledge.rollout import bridge_rollout
 except ImportError:  # bridge rollouts not merged on this branch yet
     bridge_rollout = None
+from agents.Group018.search import ccore
 from agents.Group018.search.mcts import search
 
 
@@ -55,6 +58,13 @@ def iterations_per_second(board: FastBoard, seconds: float, bridge: bool) -> flo
     start = time.perf_counter()
     _, visits = search(board, RED, seconds)
     return sum(visits) / (time.perf_counter() - start)
+
+
+def c_iterations_per_second(board: FastBoard, seconds: float, bridge: bool, threads: int) -> float:
+    ccore.reset()
+    start = time.perf_counter()
+    ccore.search(board, RED, seconds, threads=threads, bridge=bridge, extend=False, reuse=False)
+    return ccore.last_stats["iterations"] / (time.perf_counter() - start)
 
 
 def old_engine_rollouts(seconds: float) -> float:
@@ -86,7 +96,7 @@ def main(argv=None):
 
     print(f"Machine: {platform.machine()}, {platform.processor() or 'unknown CPU'}, "
           f"Python {platform.python_version()}")
-    print(f"{t:g} s per measurement\n")
+    print(f"{t:.0f} s per measurement\n")
 
     empty, mid = FastBoard(), mid_game_board()
     rows = [
@@ -104,6 +114,20 @@ def main(argv=None):
     else:
         print("(bridge rollouts not on this branch yet: skipping those rows)\n")
     config.USE_BRIDGE_ROLLOUT = original
+
+    if ccore.AVAILABLE:
+        import os
+        n = min(8, os.cpu_count() or 1)
+        rows += [
+            ("C core plain rollouts/s (empty)", ccore.rollout_rate(empty.cells, RED, False, t)),
+            ("C core bridge rollouts/s (empty)", ccore.rollout_rate(empty.cells, RED, True, t)),
+            ("C MCTS iterations/s, bridge, 1 thread (empty)", c_iterations_per_second(empty, t, True, 1)),
+            ("C MCTS iterations/s, bridge, 1 thread (40 stones)", c_iterations_per_second(mid, t, True, 1)),
+            (f"C MCTS iterations/s, bridge, {n} threads (empty)", c_iterations_per_second(empty, t, True, n)),
+            (f"C MCTS iterations/s, bridge, {n} threads (40 stones)", c_iterations_per_second(mid, t, True, n)),
+        ]
+    else:
+        print("(search/libhexcore.so not built: skipping the C rows; run build.sh)\n")
 
     width = max(len(name) for name, _ in rows)
     for name, value in rows:
