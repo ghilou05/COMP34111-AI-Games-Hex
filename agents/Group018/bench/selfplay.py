@@ -101,7 +101,11 @@ def main(argv=None):
     p.add_argument("--random-opening", type=int, default=2)
     p.add_argument("--out", type=Path, default=Path("teacher_data/selfplay.jsonl"))
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--threads", type=int, default=None,
+                   help="search threads per worker (C core); use 1 when --workers > 1")
     args = p.parse_args(argv)
+    if args.threads is not None:
+        config.SEARCH_THREADS = args.threads
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     jobs = [(i, args.budget, args.random_opening, args.seed + i) for i in range(args.games)]

@@ -126,3 +126,11 @@ class NoPatternsAgent(MyAgent):
         from agents.Group018.search import ccore
         if ccore.AVAILABLE:
             ccore.load_patterns(path="/nonexistent")
+
+
+class W3SearchAgent(MyAgent):
+    """MyAgent with the week-3 C search (MoHex-style search off)."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_MOHEX_SEARCH = False
