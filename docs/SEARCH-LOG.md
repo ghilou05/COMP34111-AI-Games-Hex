@@ -24,6 +24,58 @@ docker run --rm --platform linux/amd64 -v "$(pwd)":/home/hex -w /home/hex hex-bu
 `hex-build` just before making the submission `.tar`. The markers rebuild it
 with the same `build.sh` (docs/GAME.md, "Compiled code and build.sh").
 
+## Week 3c: 8-CPU results, faster moves, opening book, swap map
+
+### Results on 8 CPUs (Docker, `bench/mohex_tests.sh`)
+
+| Search | MCTS iterations/s |
+|---|---:|
+| Python MCTS, bridge rollouts | 3,509 |
+| C core, 1 thread | 132,650 |
+| C core, 8 threads | 917,706 |
+
+About 260x the old search per second; 8 threads give 6.9x one thread.
+
+- MoHex-style search vs W3 search, 20 games: **18-2** (90%). With the
+  sandbox games: **35-5** overall, roughly +340 Elo.
+- MoHex-style at **0.25 s/move** vs W3 at **1 s/move** (10 games, 2 CPUs):
+  **6-4**. Same strength or better at a quarter of the time, which matters
+  for the speed mark (mean time per move). Mean 0.26 s vs 0.92 s per move.
+
+### Where the time goes (one move, 40 stones)
+Outside the search, everything (BoardState copy 0.55 ms, win/block check
+0.76 ms, FastBoard conversion 0.02 ms) is about 1.5 ms. The rest of each
+move is the thinking budget, so the speed lever is `MOVE_SECONDS`, not
+rewriting more code in C/C++.
+
+In MoHex mode one iteration costs about 14 us on one thread: ~55% tree
+walk (selection over ~100 children per level plus the RAVE update), ~35%
+rollout, ~10% win check (gprof).
+
+### Pattern priors, retrained
+11,805 positions (two self-play runs, 194 games). On held-out positions the
+weights pick the teacher's move 11% of the time (top-1) against ~1% for a
+uniform guess, and raise the log-likelihood from -4.50 to -4.15 per move.
+Small 6-cell patterns are a weak predictor (MoHex used 12/18-cell ones),
+so their game value still needs the 8-CPU test.
+
+### Opening book (#39)
+`search/book.py` + `bench/make_book.py`: one long search per early
+position (Red's turn 3 after our opening, Blue's turn 2 when not swapping),
+saved in `search/book.json`. Book moves are instant. The file is not built
+yet: run `python3 -m agents.Group018.bench.make_book --budget 20` in Docker
+(~1 hour). No file = no book.
+
+### Swap map (#40), off by default
+`bench/make_swapmap.py` searches every Red first move and records Red's win
+rate (`knowledge/swap_map.json`, 2 s per move so far). The strongest cells
+lie on the short diagonal, which matches what the Hex literature conjectures
+about winning first moves (Hayward's talks). But the values are compressed
+around 50% (random rollouts), so the 50% threshold is not calibrated: the
+map would swap only 6 of 121 openings, where expert practice swaps nearly
+every central opening (closer to Ghiles's distance rule). So
+`USE_SWAP_MAP = False` until it beats the rule in games.
+
 ## Week 3b: MoHex-style search and pattern priors (#38)
 
 Sources: Huang, Arneson, Hayward, Müller, Pawlewicz, "MoHex 2.0: a

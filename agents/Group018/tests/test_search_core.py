@@ -197,3 +197,38 @@ def test_mm_training_prefers_the_played_pattern():
     positions = [(a, [a, b, b])] * 30 + [(b, [a, b, b])] * 5
     gamma, _ = train(positions, iters=50, prior=1.0)
     assert gamma[a] > 3 * gamma[b]
+
+
+# ---- opening book (#39) ----
+
+def test_book_lookup(tmp_path, monkeypatch):
+    import json
+    from agents.Group018.search import book
+    cells = [EMPTY] * (N * N)
+    cells[index(1, 2)] = RED
+    cells[index(5, 5)] = BLUE
+    path = tmp_path / "book.json"
+    path.write_text(json.dumps({book.key(cells, RED): index(3, 3)}))
+    book.load(str(path))
+    assert book.lookup(cells, RED) == index(3, 3)
+    assert book.lookup(cells, BLUE) is None                 # other side to move
+    cells[index(3, 3)] = BLUE
+    assert book.lookup(cells, RED) is None                  # book cell taken: ignore
+    monkeypatch.setattr(config, "USE_BOOK", False)
+    cells[index(3, 3)] = EMPTY
+    assert book.lookup(cells, RED) is None
+    book.load("/nonexistent")
+
+
+@needs_c
+def test_make_book_positions_and_one_entry(tmp_path):
+    from agents.Group018.bench import make_book
+    from agents.Group018.search import book
+    pos = make_book.positions()
+    assert 120 <= len(pos) <= 120 + 121
+    out = tmp_path / "b.json"
+    make_book.main(["--budget", "0.05", "--threads", "1", "--limit", "2", "--out", str(out)])
+    book.load(str(out))
+    fb, to_move = pos[0]
+    assert book.lookup(fb.cells, to_move) is not None
+    book.load("/nonexistent")
