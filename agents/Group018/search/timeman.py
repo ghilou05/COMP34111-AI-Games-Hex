@@ -14,6 +14,19 @@ MIN_MOVES_LEFT = 8      # never plan as if the game ends in fewer of our moves
 MIN_BUDGET_SEC = 0.05
 
 
+# Phase weights: spend the clock where games are decided. Inspired by
+# how strong engines budget time (and last year's top agent): little in the
+# opening (book/simple moves), most in the middlegame, little in the endgame.
+PHASES = [(100, 0.5), (80, 1.0), (40, 1.6), (20, 1.0), (0, 0.6)]   # (empties above, weight)
+
+
+def phase_weight(empty_cells):
+    for above, w in PHASES:
+        if empty_cells > above:
+            return w
+    return PHASES[-1][1]
+
+
 class TimeManager:
     def __init__(self, total=TOTAL_SEC, reserve=RESERVE_SEC):
         self.total = total
@@ -24,8 +37,13 @@ class TimeManager:
         """Add the wall time one of our moves took."""
         self.used += seconds
 
-    def budget(self, empty_cells, cap):
-        """Seconds to search now, given the empty cells and a per-move cap."""
+    def budget(self, empty_cells, cap, phases=False):
+        """Seconds to search now, given the empty cells and a per-move cap.
+
+        phases=True weights the even share by game phase (PHASES)."""
         left = self.total - self.reserve - self.used
         our_moves_left = max(empty_cells / 2.0, MIN_MOVES_LEFT)
-        return max(MIN_BUDGET_SEC, min(cap, left / our_moves_left))
+        share = left / our_moves_left
+        if phases:
+            share *= phase_weight(empty_cells)
+        return max(MIN_BUDGET_SEC, min(cap, share))

@@ -55,7 +55,7 @@ class MyAgent(AgentBase):
         if not getattr(config, "USE_TIME_MANAGER", False):
             return self.move_seconds
         empties = sum(t.colour is None for row in board.tiles for t in row)
-        return self.clock.budget(empties, self.move_seconds)
+        return self.clock.budget(empties, self.move_seconds, phases=getattr(config, "USE_PHASE_TIME", False))
 
     def _choose(self, turn: int, board: Board, opp_move: Move | None) -> Move:
         try:

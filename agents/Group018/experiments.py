@@ -134,3 +134,13 @@ class W3SearchAgent(MyAgent):
     def __init__(self, colour: Colour):
         super().__init__(colour)
         config.USE_MOHEX_SEARCH = False
+
+
+class PhaseTimeAgent(MyAgent):
+    """MyAgent using the whole clock: phase-weighted budget, up to 7 s a move."""
+
+    move_seconds = 7.0
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_PHASE_TIME = True

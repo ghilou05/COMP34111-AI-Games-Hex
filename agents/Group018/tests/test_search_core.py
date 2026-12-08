@@ -199,7 +199,7 @@ def test_mm_training_prefers_the_played_pattern():
     assert gamma[a] > 3 * gamma[b]
 
 
-# ---- opening book (#39) ----
+# ---- opening book ----
 
 def test_book_lookup(tmp_path, monkeypatch):
     import json
@@ -232,3 +232,14 @@ def test_make_book_positions_and_one_entry(tmp_path):
     fb, to_move = pos[0]
     assert book.lookup(fb.cells, to_move) is not None
     book.load("/nonexistent")
+
+
+def test_phase_time_budget():
+    from agents.Group018.search.timeman import phase_weight
+    tm = TimeManager()
+    # empty board: 280 s / 60.5 moves * 0.5 (opening)
+    assert tm.budget(121, cap=7.0, phases=True) == pytest.approx(280 / 60.5 * 0.5)
+    # middlegame gets more than the flat share, capped
+    assert tm.budget(60, cap=7.0, phases=True) == pytest.approx(min(7.0, 280 / 30 * 1.6))
+    assert phase_weight(10) == 0.6
+    assert tm.budget(60, cap=7.0) == pytest.approx(min(7.0, 280 / 30))

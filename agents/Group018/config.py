@@ -26,5 +26,6 @@ MOHEX_RAVE_FINAL = 830.0
 MOHEX_FPU = 0.35            # first-play urgency
 MOHEX_PB = 2.47             # progressive bias constant
 MOHEX_EXPAND = 10           # visits before a node's children are created
-USE_BOOK = True             # opening book (#39), search/book.json; missing file = no book
-USE_SWAP_MAP = False        # swap/opening from knowledge/swap_map.json (#40); off until validated
+USE_BOOK = True             # opening book, search/book.json; missing file = no book
+USE_SWAP_MAP = False        # swap/opening from knowledge/swap_map.json ; off until validated
+USE_PHASE_TIME = False      # phase-weighted time manager, see search/timeman.py
