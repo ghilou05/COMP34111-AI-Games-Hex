@@ -391,26 +391,41 @@ static int adjacent(int a, int b) {
     return 0;
 }
 
+static void init_isqrt(void);
+
 static void ensure_gamma(void) {
     if (gamma_ready) return;
+    init_isqrt();
     for (int l = 0; l < 2; l++)
         for (int i = 0; i < NPAT; i++) GAMMA[l][i] = 1.0f;
     gamma_ready = 1;
 }
 
-static inline double mohex_value(const Node *ch, double lnN, const Params *p) {
-    double n = ch->visits, v;
+#define ISQRT_N 65536
+static float INV_SQRT[ISQRT_N]; /* INV_SQRT[k] = 1 / sqrt(k) */
+
+static void init_isqrt(void) {
+    INV_SQRT[0] = 1.0f;
+    for (int k = 1; k < ISQRT_N; k++) INV_SQRT[k] = (float)(1.0 / sqrt((double)k));
+}
+
+/* Hot path: float math, table 1/sqrt, no log unless the UCB term is on. */
+static inline float mohex_value(const Node *ch, float lnN, const Params *p, float p1, float p2) {
+    int32_t n = ch->visits;
+    float v;
     if (n > 0) {
-        double mv = ch->wins / n;
-        if (p->c > 0) mv += p->c * sqrt(lnN / n);
+        float inv_n = 1.0f / (float)n;
+        float mv = ch->wins * inv_n;
+        if (p->c > 0) mv += p->c * sqrtf(lnN * inv_n);
         if (ch->rn > 0) {
-            double r = ch->rn;
-            double w = r / (n * (1.0 / MX_RAVE_INIT + r / MX_RAVE_FINAL) + r);
-            v = w * (ch->rw / r) + (1 - w) * mv;
+            float r = (float)ch->rn;
+            float w = r / ((float)n * (p1 + p2 * r) + r);
+            v = w * (ch->rw / r) + (1.0f - w) * mv;
         } else v = mv;
-    } else if (ch->rn > 0) v = ch->rw / ch->rn;
+    } else if (ch->rn > 0) v = ch->rw / (float)ch->rn;
     else v = MX_FPU;
-    return v + MX_PB * ch->prior / sqrt(n + 1);
+    int k = n + 1;
+    return v + MX_PB * ch->prior * (k < ISQRT_N ? INV_SQRT[k] : 1.0f / sqrtf((float)k));
 }
 
 /* Create every child of `node` at once; returns 0 if the pool is full. */
@@ -454,11 +469,12 @@ static void iterate_mohex(TState *t, const Params *p) {
             if (node != t->root && P[node].visits < MX_EXPAND) break;
             if (!expand_all(t, node, g, colour, last, p)) break;
         }
-        double lnN = log((double)P[node].visits + 1);
+        float lnN = p->c > 0 ? logf((float)P[node].visits + 1) : 0.0f;
+        float p1 = 1.0f / MX_RAVE_INIT, p2 = 1.0f / MX_RAVE_FINAL;
         int best = -1;
-        double bv = -1e300;
+        float bv = -1e30f;
         for (int c = P[node].child; c >= 0; c = P[c].sib) {
-            double v = mohex_value(&P[c], lnN, p);
+            float v = mohex_value(&P[c], lnN, p, p1, p2);
             if (v > bv) { bv = v; best = c; }
         }
         node = best;
@@ -575,8 +591,9 @@ static int most_visited(const double *visits) {
 
 /*
  * Returns the chosen cell (or -1 if the board is full).
- * out_visits[121]: summed root visit counts. out_stats[4]: iterations,
- * nodes in thread 0's tree, extended (0/1), threads that reused a tree.
+ * out_visits[121]: summed root visit counts. out_stats[6]: iterations,
+ * nodes in thread 0's tree, extended (0/1), threads that reused a tree,
+ * win rate of the chosen move for to_move (x 1e6), its visits.
  */
 int hc_search(const int8_t *cells, int to_move, double budget_sec, int nthreads, int flags,
               const float *priors, float prior_weight, float c, float rave_k, double extend_frac,
@@ -634,6 +651,8 @@ int hc_search(const int8_t *cells, int to_move, double budget_sec, int nthreads,
         out_stats[1] = TS[0].used;
         out_stats[2] = extended;
         out_stats[3] = reused;
+        out_stats[4] = best >= 0 && visits[best] > 0 ? (int64_t)(1e6 * wins[best] / visits[best]) : -1;
+        out_stats[5] = best >= 0 ? (int64_t)visits[best] : 0;
     }
     return best;
 }

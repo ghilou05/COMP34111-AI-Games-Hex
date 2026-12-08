@@ -37,7 +37,7 @@ if not AVAILABLE:
 _Cells = ctypes.c_int8 * CELLS
 _Floats = ctypes.c_float * CELLS
 _Visits = ctypes.c_int32 * CELLS
-_Stats = ctypes.c_int64 * 4
+_Stats = ctypes.c_int64 * 6
 
 if AVAILABLE:
     _lib.hc_search.restype = ctypes.c_int
@@ -134,7 +134,8 @@ def search(root_board, to_move, budget_sec, priors=None, threads=None, **flags):
         getattr(config, "PRIOR_WEIGHT", 1.0), getattr(config, "UCT_C", 1.4),
         getattr(config, "RAVE_K", 500.0), getattr(config, "EXTEND_FRACTION", 0.5),
         visits, stats)
-    last_stats.update(iterations=stats[0], nodes=stats[1], extended=bool(stats[2]), reused=stats[3])
+    last_stats.update(iterations=stats[0], nodes=stats[1], extended=bool(stats[2]), reused=stats[3],
+                      win_rate=stats[4] / 1e6 if stats[4] >= 0 else None, best_visits=stats[5])
     return move, list(visits)
 
 
