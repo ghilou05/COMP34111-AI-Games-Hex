@@ -16,7 +16,33 @@ used to compare candidate openings and swap thresholds, then the constants below
 
 from __future__ import annotations
 
+import json
+import os
+
+from agents.Group018 import config
 from src.Move import Move
+
+# Swap map (#40): Red's win rate for every first move, measured by long
+# searches (bench/make_swapmap.py). When present it replaces the distance rule
+# below for the swap decision and picks a balanced opening. Delete the file to
+# go back to the rules.
+SWAP_MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swap_map.json")
+SWAP_THRESHOLD = 0.5   # swap when Red's first stone is worth more than this to Red
+
+
+def _load_swap_map():
+    try:
+        with open(SWAP_MAP_FILE) as f:
+            return {tuple(map(int, k.split(","))): float(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError):
+        return None
+
+
+SWAP_MAP = _load_swap_map()
+
+
+def _use_map(size: int) -> bool:
+    return bool(SWAP_MAP) and size == 11 and getattr(config, "USE_SWAP_MAP", False)
 
 
 # TODO: we need a better way of doing this, we cannot assume that red will make the same move every time
@@ -38,11 +64,19 @@ def edge_distance(x: int, y: int, size: int) -> int:
     return min(x, y, size - 1 - x, size - 1 - y)
 
 
+def opening_cell(size: int = 11) -> tuple[int, int]:
+    """Our first stone: the most balanced cell in the swap map (value closest
+    to 50%, so the opponent gains nothing by swapping or not), else OPENING_CELL."""
+    if _use_map(size):
+        return min(SWAP_MAP, key=lambda c: (abs(SWAP_MAP[c] - 0.5), SWAP_MAP[c], c))
+    return OPENING_CELL
+
+
 def opening_move(state) -> Move:
     """
     Turn 1, as Red: our first stone.
     """
-    x, y = OPENING_CELL
+    x, y = opening_cell(state.size)
     if state.size <= max(x, y):
         x, y = 0, 0
     return Move(x, y)
@@ -52,6 +86,8 @@ def should_swap(state, opp_move) -> bool:
     """
     Turn 2, as Blue: is Red's first stone strong enough to take?
     """
+    if _use_map(state.size):
+        return SWAP_MAP.get((opp_move.x, opp_move.y), 0.0) > SWAP_THRESHOLD
     return edge_distance(opp_move.x, opp_move.y, state.size) >= SWAP_MIN_EDGE_DISTANCE
 
 
