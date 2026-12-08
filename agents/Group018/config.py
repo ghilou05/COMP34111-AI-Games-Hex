@@ -18,3 +18,11 @@ RAVE_K = 500.0
 USE_TREE_REUSE = True       # keep the subtree between our moves (#34)
 PRIOR_WEIGHT = 1.0          # root progressive bias weight (#35)
 UCT_C = 1.4
+
+# ---- MoHex-style search (#38; Huang et al. 2013, Benzene defaults) ----
+USE_MOHEX_SEARCH = True     # batch expansion + Fuego RAVE + pattern priors (10-0 vs the old search)
+MOHEX_RAVE_INIT = 2.12
+MOHEX_RAVE_FINAL = 830.0
+MOHEX_FPU = 0.35            # first-play urgency
+MOHEX_PB = 2.47             # progressive bias constant
+MOHEX_EXPAND = 10           # visits before a node's children are created

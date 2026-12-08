@@ -15,7 +15,9 @@ from agents.Group018 import config
 from agents.Group018.search.fastboard import SIZE
 
 CELLS = SIZE * SIZE
-F_BRIDGE, F_RAVE, F_EXTEND, F_REUSE = 1, 2, 4, 8
+F_BRIDGE, F_RAVE, F_EXTEND, F_REUSE, F_MOHEX = 1, 2, 4, 8, 16
+NPAT = 5 ** 6
+PATTERN_FILE = None  # set below: search/patterns.txt
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _lib = None
@@ -50,11 +52,55 @@ if AVAILABLE:
     _lib.hc_rollout.argtypes = [ctypes.POINTER(ctypes.c_int8), ctypes.c_int, ctypes.c_int, ctypes.c_int]
     _lib.hc_rollout_rate.restype = ctypes.c_double
     _lib.hc_rollout_rate.argtypes = [ctypes.POINTER(ctypes.c_int8), ctypes.c_int, ctypes.c_int, ctypes.c_double]
+    _lib.hc_set_mohex.argtypes = [ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_int]
+    _lib.hc_set_patterns.argtypes = [ctypes.POINTER(ctypes.c_float), ctypes.c_int]
+    _lib.hc_pattern_key.argtypes = [ctypes.POINTER(ctypes.c_int8), ctypes.c_int, ctypes.c_int]
 
 last_stats = {}  # iterations, nodes, extended, reused threads of the last search
 
 
-def _flags(bridge=None, rave=None, extend=None, reuse=None):
+PATTERN_FILE = os.path.join(_HERE, "patterns.txt")
+_mohex_params = None
+
+
+def load_patterns(path=None):
+    """Load pattern weights (bench/train_patterns.py output) into the C core.
+
+    File format: one line per pattern, "local key gamma". Missing patterns
+    keep weight 1. Returns how many weights were loaded (0 = none / no file).
+    """
+    path = path or PATTERN_FILE
+    table = [1.0] * (2 * NPAT)
+    n = 0
+    try:
+        with open(path) as f:
+            for line in f:
+                if not line.strip() or line.startswith("#"):
+                    continue
+                local, key, gamma = line.split()
+                table[int(local) * NPAT + int(key)] = float(gamma)
+                n += 1
+    except OSError:
+        pass
+    _lib.hc_set_patterns((ctypes.c_float * (2 * NPAT))(*table), 2 * NPAT)
+    return n
+
+
+def _apply_mohex_params():
+    global _mohex_params
+    params = (getattr(config, "MOHEX_RAVE_INIT", 2.12), getattr(config, "MOHEX_RAVE_FINAL", 830.0),
+              getattr(config, "MOHEX_FPU", 0.35), getattr(config, "MOHEX_PB", 2.47),
+              getattr(config, "MOHEX_EXPAND", 10))
+    if params != _mohex_params:
+        _lib.hc_set_mohex(*params)
+        _mohex_params = params
+
+
+def pattern_key(cells, cell, me):
+    return _lib.hc_pattern_key(_Cells(*cells), cell, me)
+
+
+def _flags(bridge=None, rave=None, extend=None, reuse=None, mohex=None):
     pick = lambda v, name, default: getattr(config, name, default) if v is None else v
     f = 0
     if pick(bridge, "USE_BRIDGE_ROLLOUT", True):
@@ -65,6 +111,8 @@ def _flags(bridge=None, rave=None, extend=None, reuse=None):
         f |= F_EXTEND
     if pick(reuse, "USE_TREE_REUSE", True):
         f |= F_REUSE
+    if pick(mohex, "USE_MOHEX_SEARCH", False):
+        f |= F_MOHEX
     return f
 
 
@@ -80,6 +128,7 @@ def search(root_board, to_move, budget_sec, priors=None, threads=None, **flags):
     pri = _Floats(*priors) if priors is not None else None
     if threads is None:
         threads = getattr(config, "SEARCH_THREADS", 0) or min(8, os.cpu_count() or 1)
+    _apply_mohex_params()
     move = _lib.hc_search(
         cells, to_move, float(budget_sec), int(threads), _flags(**flags), pri,
         getattr(config, "PRIOR_WEIGHT", 1.0), getattr(config, "UCT_C", 1.4),
@@ -114,3 +163,7 @@ def rollout(cells, to_move, bridge=False, last=-1):
 
 def rollout_rate(cells, to_move, bridge=False, seconds=1.0):
     return _lib.hc_rollout_rate(_Cells(*cells), to_move, int(bridge), seconds)
+
+
+if AVAILABLE:
+    load_patterns()

@@ -136,3 +136,64 @@ def test_time_manager_budget():
     assert 0.05 <= b < 1.0 and b == pytest.approx(10 / 50)
     tm.record(100.0)                                # over: minimum, never negative
     assert tm.budget(50, cap=1.0) == 0.05
+
+
+# ---- MoHex-style search and pattern priors (#38) ----
+
+@needs_c
+def test_pattern_key_matches_python():
+    from agents.Group018.bench.patterns import pattern_key
+    rng = random.Random(7)
+    for _ in range(3000):
+        cells = random_cells(rng, rng.random())
+        cell, me = rng.randrange(N * N), rng.choice([RED, BLUE])
+        assert ccore.pattern_key(cells, cell, me) == pattern_key(cells, cell, me)
+
+
+def test_pattern_key_symmetries():
+    from agents.Group018.bench.patterns import pattern_key
+    rng = random.Random(8)
+    for _ in range(500):
+        cells = random_cells(rng, 0.5)
+        c = rng.randrange(N * N)
+        # Blue on the transposed board with colours swapped = Red on the original
+        swap = {EMPTY: EMPTY, RED: BLUE, BLUE: RED}
+        t = [swap[cells[y * N + x]] for x in range(N) for y in range(N)]
+        x, y = divmod(c, N)
+        assert pattern_key(cells, c, RED) == pattern_key(t, y * N + x, BLUE)
+        # 180-degree rotation
+        r = cells[::-1]
+        assert pattern_key(cells, c, RED) == pattern_key(r, N * N - 1 - c, RED)
+
+
+@needs_c
+@pytest.mark.parametrize("threads", [1, 2])
+def test_mohex_search_finds_the_winning_cell(threads):
+    fb = FastBoard()
+    for x in range(10):
+        fb.cells[index(x, 5)] = RED
+    for y in range(N):
+        if y != 5:
+            fb.cells[index(10, y)] = BLUE
+    ccore.reset()
+    move, visits = ccore.search(fb, RED, 0.3, threads=threads, reuse=False, mohex=True)
+    assert move == index(10, 5)
+
+
+@needs_c
+def test_mohex_tree_reuse():
+    fb = FastBoard()
+    ccore.reset()
+    m1, _ = ccore.search(fb, RED, 0.2, threads=1, reuse=True, mohex=True)
+    fb.cells[m1] = RED
+    fb.cells[next(i for i in range(N * N) if fb.cells[i] == EMPTY)] = BLUE
+    ccore.search(fb, RED, 0.1, threads=1, reuse=True, mohex=True)
+    assert ccore.last_stats["reused"] == 1
+
+
+def test_mm_training_prefers_the_played_pattern():
+    from agents.Group018.bench.train_patterns import train
+    a, b = (0, 1), (0, 2)
+    positions = [(a, [a, b, b])] * 30 + [(b, [a, b, b])] * 5
+    gamma, _ = train(positions, iters=50, prior=1.0)
+    assert gamma[a] > 3 * gamma[b]

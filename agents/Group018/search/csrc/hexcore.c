@@ -20,6 +20,16 @@
  *   #34 tree reuse          - keep the subtree after our move + their reply
  *   #35 root priors         - progressive bias w * p / (n + 1) at the root
  *
+ * MoHex mode (F_MOHEX, issue #38), after Huang et al. 2013 "MoHex 2.0" and
+ * the Fuego/Benzene UCT defaults it describes:
+ *   - children are all created at once, after EXPAND_THRESHOLD visits
+ *   - each new child starts with a RAVE value of 0.5 over 8 virtual games
+ *   - value = w * RAVE + (1 - w) * (Q + c * sqrt(ln N / n)), Fuego weight
+ *     w = r / (n * (1/RAVE_INIT + r/RAVE_FINAL) + r); MoHex uses c = 0
+ *   - unvisited, no RAVE: first-play urgency
+ *   - progressive bias c_pb * rho / sqrt(n + 1), rho = pattern prior (our
+ *     own weights, trained by bench/train_patterns.py; uniform if none)
+ *
  * Build: see agents/Group018/build.sh. Valid C99 and C++.
  */
 #include <math.h>
@@ -35,12 +45,13 @@
 #define RED 1
 #define BLUE 2
 #define MAXT 16
-#define POOL_CAP (1 << 22) /* nodes per thread (virtual memory; only touched pages count) */
+#define POOL_CAP (1 << 23) /* nodes per thread (virtual memory; only touched pages count) */
 
 #define F_BRIDGE 1
 #define F_RAVE 2
 #define F_EXTEND 4
 #define F_REUSE 8
+#define F_MOHEX 16
 
 /* ---------------------------------------------------------------- tables */
 
@@ -204,6 +215,7 @@ typedef struct {
     float wins; /* wins for mover */
     int32_t rn; /* RAVE playouts */
     float rw;   /* RAVE wins for mover */
+    float prior; /* MoHex mode: normalised pattern prior */
     int8_t move, mover;
     int16_t nchild;
 } Node;
@@ -226,6 +238,16 @@ typedef struct {
     double deadline;
 } Params;
 
+/* MoHex-mode tuning (hc_set_mohex). Defaults: Benzene MoHexSearch.cpp. */
+static float MX_RAVE_INIT = 2.12f, MX_RAVE_FINAL = 830.0f, MX_FPU = 0.35f;
+static float MX_PB = 2.47f;
+static int MX_EXPAND = 10;
+
+/* Pattern weights: [local][key], key = canonical 6-neighbour pattern. */
+#define NPAT 15625 /* 5^6 */
+static float GAMMA[2][NPAT];
+static int gamma_ready = 0;
+
 static TState TS[MAXT];
 static uint64_t seed_base = 0;
 
@@ -246,6 +268,7 @@ static int new_node(TState *t, int move, int mover) {
     n->move = (int8_t)move;
     n->mover = (int8_t)mover;
     n->nchild = 0;
+    n->prior = 0;
     return t->used++;
 }
 
@@ -334,13 +357,141 @@ static void iterate(TState *t, const Params *p) {
     t->iters++;
 }
 
+/* ------------------------------------------------------- patterns (#38) */
+
+/* Key of the 6 neighbours of cell c, seen by `me` (the player about to
+   move): 0 empty, 1 mine, 2 theirs, 3 my edge, 4 their edge. Blue reads the
+   board transposed so both colours share one table, and a pattern and its
+   180-degree rotation share a key. Must match bench/patterns.py. */
+static int pattern_key(const int8_t *g, int c, int me) {
+    int x = c / SIZE, y = c % SIZE, v[6];
+    for (int k = 0; k < 6; k++) {
+        int d = me == RED ? k : 5 - k;
+        int nx = x + DX[d], ny = y + DY[d];
+        if (onb(nx, ny)) {
+            int s = g[nx * SIZE + ny];
+            v[k] = s == EMPTY ? 0 : (s == me ? 1 : 2);
+        } else {
+            int my_axis_out = me == RED ? (nx < 0 || nx >= SIZE) : (ny < 0 || ny >= SIZE);
+            v[k] = my_axis_out ? 3 : 4;
+        }
+    }
+    int a = 0, b = 0;
+    for (int k = 0; k < 6; k++) {
+        a = a * 5 + v[k];
+        b = b * 5 + v[(k + 3) % 6];
+    }
+    return a < b ? a : b;
+}
+
+static int adjacent(int a, int b) {
+    if (b < 0) return 0;
+    for (int k = 0; k < NBN[a]; k++)
+        if (NB[a][k] == b) return 1;
+    return 0;
+}
+
+static void ensure_gamma(void) {
+    if (gamma_ready) return;
+    for (int l = 0; l < 2; l++)
+        for (int i = 0; i < NPAT; i++) GAMMA[l][i] = 1.0f;
+    gamma_ready = 1;
+}
+
+static inline double mohex_value(const Node *ch, double lnN, const Params *p) {
+    double n = ch->visits, v;
+    if (n > 0) {
+        double mv = ch->wins / n;
+        if (p->c > 0) mv += p->c * sqrt(lnN / n);
+        if (ch->rn > 0) {
+            double r = ch->rn;
+            double w = r / (n * (1.0 / MX_RAVE_INIT + r / MX_RAVE_FINAL) + r);
+            v = w * (ch->rw / r) + (1 - w) * mv;
+        } else v = mv;
+    } else if (ch->rn > 0) v = ch->rw / ch->rn;
+    else v = MX_FPU;
+    return v + MX_PB * ch->prior / sqrt(n + 1);
+}
+
+/* Create every child of `node` at once; returns 0 if the pool is full. */
+static int expand_all(TState *t, int node, const int8_t *g, int colour, int last, const Params *p) {
+    int cells[CELLS], n = 0;
+    float gam[CELLS], sum = 0;
+    for (int i = 0; i < CELLS; i++)
+        if (g[i] == EMPTY) {
+            float v = GAMMA[adjacent(i, last)][pattern_key(g, i, colour)];
+            if (node == t->root && p->priors) v *= 1e-3f + p->priors[i]; /* CNN hook (#35) */
+            cells[n] = i;
+            gam[n] = v;
+            sum += v;
+            n++;
+        }
+    if (t->used + n > POOL_CAP) return 0;
+    Node *P = t->pool;
+    for (int i = 0; i < n; i++) {
+        int ch = new_node(t, cells[i], colour);
+        P[ch].rn = 8;      /* MoHex: RAVE 0.5 over 8 virtual games */
+        P[ch].rw = 4;
+        P[ch].prior = sum > 0 ? gam[i] / sum : 1.0f / n;
+        P[ch].sib = P[node].child;
+        P[node].child = ch;
+    }
+    P[node].nchild = (int16_t)n;
+    return 1;
+}
+
+static void iterate_mohex(TState *t, const Params *p) {
+    Node *P = t->pool;
+    int8_t g[CELLS];
+    memcpy(g, t->root_cells, CELLS);
+    int path[CELLS + 2], depth = 0;
+    int node = t->root, colour = t->root_to_move, nempty = t->root_empty, last = -1;
+    path[depth++] = node;
+
+    for (;;) {
+        if (nempty == 0) break;
+        if (P[node].nchild == 0) {
+            if (node != t->root && P[node].visits < MX_EXPAND) break;
+            if (!expand_all(t, node, g, colour, last, p)) break;
+        }
+        double lnN = log((double)P[node].visits + 1);
+        int best = -1;
+        double bv = -1e300;
+        for (int c = P[node].child; c >= 0; c = P[c].sib) {
+            double v = mohex_value(&P[c], lnN, p);
+            if (v > bv) { bv = v; best = c; }
+        }
+        node = best;
+        g[P[node].move] = P[node].mover;
+        last = P[node].move;
+        colour = 3 - colour;
+        nempty--;
+        path[depth++] = node;
+    }
+
+    int winner = rollout(g, colour, p->flags & F_BRIDGE, last, &t->rng) ? RED : BLUE;
+
+    for (int i = 0; i < depth; i++) {
+        Node *nd = &P[path[i]];
+        nd->visits++;
+        if (nd->mover == winner) nd->wins += 1;
+        for (int c = nd->child; c >= 0; c = P[c].sib)
+            if (g[P[c].move] == P[c].mover) {
+                P[c].rn++;
+                if (P[c].mover == winner) P[c].rw += 1;
+            }
+    }
+    t->iters++;
+}
+
 static void *worker(void *arg) {
     void **a = (void **)arg;
     TState *t = (TState *)a[0];
     const Params *p = (const Params *)a[1];
-    int it = 0;
+    int it = 0, mohex = p->flags & F_MOHEX;
     while (t->root_empty > 0 && (it == 0 || now() < p->deadline || t->pool[t->root].nchild == 0)) {
-        iterate(t, p);
+        if (mohex) iterate_mohex(t, p);
+        else iterate(t, p);
         it++;
     }
     return NULL;
@@ -359,6 +510,9 @@ static void run_threads(const Params *p) {
         else worker(args[i]); /* thread could not start: run its share here */
     }
 }
+
+static int last_mode = -1;
+void hc_reset(void);
 
 static void prepare(TState *t, int idx, const int8_t *cells, int to_move, int reuse) {
     if (!t->pool) t->pool = (Node *)malloc(sizeof(Node) * (size_t)POOL_CAP);
@@ -428,8 +582,13 @@ int hc_search(const int8_t *cells, int to_move, double budget_sec, int nthreads,
               const float *priors, float prior_weight, float c, float rave_k, double extend_frac,
               int32_t *out_visits, int64_t *out_stats) {
     init_tables();
+    ensure_gamma();
     if (nthreads < 1) nthreads = 1;
     if (nthreads > MAXT) nthreads = MAXT;
+    if ((flags & F_MOHEX) != last_mode) { /* trees of the other mode are not reusable */
+        for (int i = 0; i < MAXT; i++) TS[i].valid = 0;
+        last_mode = flags & F_MOHEX;
+    }
     for (int i = 0; i < nthreads; i++) prepare(&TS[i], i, cells, to_move, flags & F_REUSE);
     for (int i = nthreads; i < MAXT; i++) TS[i].valid = 0; /* fewer threads now: drop stale trees */
     if (TS[0].root_empty == 0) return -1;
@@ -477,6 +636,30 @@ int hc_search(const int8_t *cells, int to_move, double budget_sec, int nthreads,
         out_stats[3] = reused;
     }
     return best;
+}
+
+/* MoHex-mode parameters (negative = keep the current value). */
+void hc_set_mohex(float rave_init, float rave_final, float fpu, float pb, int expand) {
+    if (rave_init > 0) MX_RAVE_INIT = rave_init;
+    if (rave_final > 0) MX_RAVE_FINAL = rave_final;
+    if (fpu >= 0) MX_FPU = fpu;
+    if (pb >= 0) MX_PB = pb;
+    if (expand >= 0) MX_EXPAND = expand;
+}
+
+/* Load pattern weights: n = 2 * 15625 floats, [local][key]. n = 0 resets to 1. */
+void hc_set_patterns(const float *gamma, int n) {
+    gamma_ready = 0;
+    ensure_gamma();
+    if (gamma && n == 2 * NPAT)
+        for (int l = 0; l < 2; l++)
+            for (int i = 0; i < NPAT; i++) GAMMA[l][i] = gamma[l * NPAT + i] > 0 ? gamma[l * NPAT + i] : 1e-6f;
+    hc_reset();
+}
+
+int hc_pattern_key(const int8_t *cells, int cell, int me) {
+    init_tables();
+    return pattern_key(cells, cell, me);
 }
 
 /* Forget all trees (e.g. a new game in the same process). */
