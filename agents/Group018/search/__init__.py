@@ -32,7 +32,7 @@ def best_move(state, budget_sec, priors=None):
     """
     board = FastBoard.from_engine_board(state.board)
     to_move = RED if state.to_play == Colour.RED else BLUE
-    cell = book.lookup(board.cells, to_move)      # opening book (#39): instant
+    cell = book.lookup(board.cells, to_move)      # opening book: instant
     if cell is None:
         cell, _ = search(board, to_move, budget_sec, _prior_list(priors))
     return coords(cell)

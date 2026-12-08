@@ -1,4 +1,4 @@
-"""Swap map (#40): which Red first moves are worth swapping, measured by search.
+"""Swap map: which Red first moves are worth swapping, measured by search.
 
 11x11 Hex openings are not solved, so instead of a fixed rule (knowledge/
 opening.py swaps anything outside the outer two rings) we search every first

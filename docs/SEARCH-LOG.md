@@ -59,14 +59,14 @@ uniform guess, and raise the log-likelihood from -4.50 to -4.15 per move.
 Small 6-cell patterns are a weak predictor (MoHex used 12/18-cell ones),
 so their game value still needs the 8-CPU test.
 
-### Opening book (#39)
+### Opening book
 `search/book.py` + `bench/make_book.py`: one long search per early
 position (Red's turn 3 after our opening, Blue's turn 2 when not swapping),
 saved in `search/book.json`. Book moves are instant. The file is not built
 yet: run `python3 -m agents.Group018.bench.make_book --budget 20` in Docker
 (~1 hour). No file = no book.
 
-### Swap map (#40), off by default
+### Swap map, off by default
 `bench/make_swapmap.py` searches every Red first move and records Red's win
 rate (`knowledge/swap_map.json`, 2 s per move so far). The strongest cells
 lie on the short diagonal, which matches what the Hex literature conjectures
@@ -75,6 +75,26 @@ around 50% (random rollouts), so the 50% threshold is not calibrated: the
 map would swap only 6 of 121 openings, where expert practice swaps nearly
 every central opening (closer to Ghiles's distance rule). So
 `USE_SWAP_MAP = False` until it beats the rule in games.
+
+## Week 3d: last year's top agent
+
+The marked games are against 20 of last year's bots (40 games). Last year's
+top agent (public repo, AlphaZero-style: 10-block ResNet policy + value net
+trained by self-play on CSF3 GPUs, PUCT search in Python, phase-based time)
+was used as a test opponent only; none of its code or weights are in our bot.
+
+| Our setting | vs last year's top (2 CPUs, 4 games each) |
+|---|---|
+| 1 s/move | 0-4 |
+| 3 s/move | 2-2 |
+| Full clock, phase-weighted (`PhaseTimeAgent`, 4.6 s/move mean) | 0-4 |
+
+Total 2-10: it is stronger, and extra thinking time alone does not close the
+gap. A trained network is the difference (as MoHex-CNN vs MoHex 2.0 showed),
+so the next step is our own policy/value CNN as priors in the C search.
+
+The phase-weighted time manager (`USE_PHASE_TIME`, off by default) spends
+little in the opening, most in moves 10-40, little in the endgame.
 
 ## Week 3b: MoHex-style search and pattern priors (#38)
 

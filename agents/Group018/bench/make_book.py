@@ -1,4 +1,4 @@
-"""Build the opening book (#39) with long C-core searches.
+"""Build the opening book with long C-core searches.
 
 Positions covered (11x11), matching knowledge/opening.py:
   * Red to move on turn 3: our opening stone (opening_cell()), plus every Blue reply.

@@ -1,4 +1,4 @@
-"""Opening book (#39): precomputed moves for the first few plies.
+"""Opening book: precomputed moves for the first few plies.
 
 A book move is instant (good for the speed mark) and comes from a much longer
 search than we can afford in a game (good for strength). The book is built

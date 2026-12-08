@@ -22,7 +22,7 @@ import os
 from agents.Group018 import config
 from src.Move import Move
 
-# Swap map (#40): Red's win rate for every first move, measured by long
+# Swap map: Red's win rate for every first move, measured by long
 # searches (bench/make_swapmap.py). When present it replaces the distance rule
 # below for the swap decision and picks a balanced opening. Delete the file to
 # go back to the rules.
