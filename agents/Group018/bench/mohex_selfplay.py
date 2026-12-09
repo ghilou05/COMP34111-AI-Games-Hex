@@ -43,7 +43,9 @@ class GTP:
     def __init__(self, path, seconds, threads):
         self.p = subprocess.Popen([path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, bufsize=1)
-        for cmd in ("boardsize 11", f"param_mohex max_time {seconds}",
+        # max_memory: by default each MoHex reserves 1-2 GB, too much for 8 at once
+        for cmd in ("boardsize 11", "param_mohex max_memory 300000000",
+                    f"param_mohex max_time {seconds}",
                     f"param_mohex num_threads {threads}", "param_game allow_swap 0"):
             self.send(cmd)
 
