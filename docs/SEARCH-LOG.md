@@ -76,6 +76,15 @@ map would swap only 6 of 121 openings, where expert practice swaps nearly
 every central opening (closer to Ghiles's distance rule). So
 `USE_SWAP_MAP = False` until it beats the rule in games.
 
+## Week 3e: self-play data fix
+
+Bug found: `bench/selfplay.py` imported the Python `mcts.search` directly, so
+all self-play data so far (the 11,805 positions behind `patterns.txt`, and the
+week-2 teacher data) came from the slow Python search (~1,100 root visits per
+move at 0.4 s), not the C core. Fixed: it now uses `search.search`, which
+picks the C core when built (~20,000 root visits per move at 0.2 s on one
+thread). Regenerate training data and patterns with the fixed script.
+
 ## Week 3d: last year's top agent
 
 The marked games are against 20 of last year's bots (40 games). Last year's
@@ -122,8 +131,8 @@ edge, seen by the player to move. Blue reads the board transposed, so one
 table serves both colours, and a pattern shares its key with its 180-degree
 rotation (both checked by tests). Local = touches the opponent's last move.
 
-Training: `bench/selfplay.py` with the C core (MoHex mode, 0.4 s per move,
-1 thread per worker) gave 4,396 positions from 72 games in 15 min on 2 CPUs.
+Training: `bench/selfplay.py` (0.4 s per move, 1 thread per worker; see the
+correction in week 3e: this data came from the Python search) gave 4,396 positions from 72 games in 15 min on 2 CPUs.
 MM with a prior of 1 virtual win per pattern gives 1,017 weights in
 `search/patterns.txt`, loaded by `search/ccore.py` at start-up. More games
 will give better weights; rerun:

@@ -41,7 +41,7 @@ from pathlib import Path
 from agents.Group018 import config
 from agents.Group018.knowledge.grid import has_won
 from agents.Group018.search.fastboard import BLUE, RED, SIZE, FastBoard
-from agents.Group018.search.mcts import search
+from agents.Group018.search import search  # C core if built, else Python MCTS
 
 
 def winner_of(cells: list[int]) -> int | None:
