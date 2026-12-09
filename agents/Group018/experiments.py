@@ -144,3 +144,12 @@ class PhaseTimeAgent(MyAgent):
     def __init__(self, colour: Colour):
         super().__init__(colour)
         config.USE_PHASE_TIME = True
+
+
+class NetValueAgent(MyAgent):
+    """MyAgent with the network's value head blended 50/50 with rollouts
+    (needs search/net.bin)."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.NET_VALUE_WEIGHT = 0.5

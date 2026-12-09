@@ -56,6 +56,7 @@ if AVAILABLE:
     _lib.hc_set_patterns.argtypes = [ctypes.POINTER(ctypes.c_float), ctypes.c_int]
     _lib.hc_pattern_key.argtypes = [ctypes.POINTER(ctypes.c_int8), ctypes.c_int, ctypes.c_int]
     _lib.hc_load_net.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    _lib.hc_set_net_value.argtypes = [ctypes.c_float]
     _lib.hc_net_eval.argtypes = [ctypes.POINTER(ctypes.c_int8), ctypes.c_int,
                                  ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float)]
 
@@ -97,6 +98,7 @@ def _apply_mohex_params():
     if params != _mohex_params:
         _lib.hc_set_mohex(*params)
         _mohex_params = params
+    _lib.hc_set_net_value(float(getattr(config, "NET_VALUE_WEIGHT", 0.0)))
 
 
 NET_FILE = os.path.join(_HERE, "net.bin")

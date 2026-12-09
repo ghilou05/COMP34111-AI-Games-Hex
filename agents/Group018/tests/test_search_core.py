@@ -285,4 +285,17 @@ def test_c_network_matches_pytorch(tmp_path):
     ccore.reset()
     move, _ = ccore.search(fb, RED, 0.3, threads=2, reuse=False, mohex=True, net=True)
     assert move == index(10, 5)
+    # value head blended in: the search still runs and returns a legal move
+    import agents.Group018.config as cfg
+    old = cfg.NET_VALUE_WEIGHT
+    try:
+        for w in (0.5, 1.0):
+            cfg.NET_VALUE_WEIGHT = w
+            ccore.reset()
+            fb2 = FastBoard()
+            m, visits = ccore.search(fb2, BLUE, 0.2, threads=2, reuse=False, mohex=True, net=True)
+            assert fb2.cells[m] == EMPTY and sum(visits) > 100
+            assert 0.0 <= ccore.last_stats["win_rate"] <= 1.0
+    finally:
+        cfg.NET_VALUE_WEIGHT = old
     ccore.net_loaded = False   # leave other tests without a network

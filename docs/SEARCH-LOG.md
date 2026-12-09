@@ -95,7 +95,13 @@ BatchNorm into the convolutions and writes `search/net.bin`, which
   3.7 ms; 10x128 25 ms. With `NET_THRESHOLD = 256` a 4x32 network costs
   about 27% of the iterations (79k -> 58k per second per thread).
   Bigger networks need a higher threshold.
-- The value head is exported and evaluated but not used by the search yet.
+- Value head (`NET_VALUE_WEIGHT`, default 0 = off): when a node is
+  evaluated by the network, its value is stored as P(Red wins). Each
+  backed-up result becomes (1 - w) * rollout + w * value of the deepest
+  evaluated node on the path, so the network's judgement of a position is
+  mixed with the random playout (MoHex-3HNN added a value head to MoHex-CNN
+  and got stronger). RAVE statistics stay rollout-only. `NetValueAgent`
+  tests w = 0.5 against the default.
 
 ## Week 3e: self-play data fix
 

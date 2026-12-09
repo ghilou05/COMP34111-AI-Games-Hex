@@ -221,6 +221,7 @@ typedef struct {
     int8_t move, mover;
     int16_t nchild;
     int8_t netdone; /* children's priors already come from the network */
+    float netv;     /* network's P(Red wins) at this node, if netdone */
 } Node;
 
 typedef struct {
@@ -273,6 +274,7 @@ static int new_node(TState *t, int move, int mover) {
     n->nchild = 0;
     n->prior = 0;
     n->netdone = 0;
+    n->netv = 0.5f;
     return t->used++;
 }
 
@@ -376,6 +378,7 @@ typedef struct {
 static Net NET;
 static int net_ready = 0;
 static int MX_NET_THRESHOLD = 64; /* node visits before its priors come from the net */
+static float MX_NET_VALUE = 0.0f;  /* weight of the network's value vs the rollout (0 = rollouts only) */
 
 /* Activations use a zero-bordered 13x13 layout (PS = 169 floats per channel),
    so every 3x3 tap is one contiguous shifted multiply-add over the board
@@ -467,9 +470,11 @@ static void net_forward(const int8_t *g, int me, float *logits, float *value) {
 
 /* Replace the children's priors of `node` by the network's policy. */
 static void net_priors(TState *t, int node, const int8_t *g, int colour) {
-    float logits[CELLS], mx = -1e30f, sum = 0;
+    float logits[CELLS], mx = -1e30f, sum = 0, v;
     Node *P = t->pool;
-    net_forward(g, colour, logits, NULL);
+    net_forward(g, colour, logits, &v);
+    /* value is for the side to move (colour); store P(Red wins) */
+    P[node].netv = colour == RED ? 0.5f * (v + 1.0f) : 0.5f * (1.0f - v);
     for (int c = P[node].child; c >= 0; c = P[c].sib)
         if (logits[P[c].move] > mx) mx = logits[P[c].move];
     for (int c = P[node].child; c >= 0; c = P[c].sib) {
@@ -613,10 +618,21 @@ static void iterate_mohex(TState *t, const Params *p) {
 
     int winner = rollout(g, colour, p->flags & F_BRIDGE, last, &t->rng) ? RED : BLUE;
 
+    /* Result to back up, as P(Red wins). With the value head on, blend the
+       rollout with the network's value of the deepest evaluated node on the
+       path (MoHex-3HNN-style mixing; RAVE stays rollout-only). */
+    float z = winner == RED ? 1.0f : 0.0f;
+    if ((p->flags & F_NET) && MX_NET_VALUE > 0)
+        for (int i = depth - 1; i >= 0; i--)
+            if (P[path[i]].netdone) {
+                z = (1.0f - MX_NET_VALUE) * z + MX_NET_VALUE * P[path[i]].netv;
+                break;
+            }
+
     for (int i = 0; i < depth; i++) {
         Node *nd = &P[path[i]];
         nd->visits++;
-        if (nd->mover == winner) nd->wins += 1;
+        if (nd->mover) nd->wins += nd->mover == RED ? z : 1.0f - z;
         for (int c = nd->child; c >= 0; c = P[c].sib)
             if (g[P[c].move] == P[c].mover) {
                 P[c].rn++;
@@ -835,6 +851,11 @@ int hc_load_net(const char *path, int threshold) {
 }
 
 /* Network output for tests: logits[121] by board cell, value for to_move. */
+/* Weight of the network value in backed-up results (0..1). */
+void hc_set_net_value(float weight) {
+    MX_NET_VALUE = weight < 0 ? 0 : (weight > 1 ? 1 : weight);
+}
+
 int hc_net_eval(const int8_t *cells, int to_move, float *logits, float *value) {
     if (!net_ready) return 0;
     net_forward(cells, to_move, logits, value);
