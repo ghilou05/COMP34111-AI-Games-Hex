@@ -197,5 +197,6 @@ def rollout_rate(cells, to_move, bridge=False, seconds=1.0):
 
 
 if AVAILABLE:
-    load_patterns()
+    if getattr(config, "USE_PATTERNS", True):
+        load_patterns()
     load_net()

@@ -173,7 +173,10 @@ python3 -m agents.Group018.bench.train_patterns teacher_data/sp.jsonl
 
 Results (1 s/move cap, 2-CPU sandbox):
 - MoHex-style search (uniform priors) vs W3 search: **10-0**
-- MoHex-style search + our patterns vs uniform priors: **8-4** (67%, 12 games; 95% range 40% to 93%, so promising, not proven: more self-play data should help)
+- MoHex-style search + our patterns vs uniform priors: **8-4** on 2 CPUs,
+  but **6-14** on 8 CPUs (20 games, Docker). Those weights came from the
+  Python-search data (see week 3e), so patterns are **off by default**
+  (`USE_PATTERNS = False`) until retrained on C-core data and retested.
 
 ## Week 3: compiled core (#28-#36)
 

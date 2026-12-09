@@ -32,3 +32,4 @@ USE_PHASE_TIME = False      # phase-weighted time manager, see search/timeman.py
 USE_NET = True              # network priors if search/net.bin exists (MoHex-style search only)
 NET_THRESHOLD = 256         # node visits before its children's priors come from the network
 NET_VALUE_WEIGHT = 0.0      # 0..1: blend the network's value into backed-up results (0 = rollouts only)
+USE_PATTERNS = False        # pattern priors from search/patterns.txt; off: lost 6-14 vs no patterns (8 CPUs)
