@@ -18,3 +18,18 @@ RAVE_K = 500.0
 USE_TREE_REUSE = True       # keep the subtree between our moves (#34)
 PRIOR_WEIGHT = 1.0          # root progressive bias weight (#35)
 UCT_C = 1.4
+
+# ---- MoHex-style search (#38; Huang et al. 2013, Benzene defaults) ----
+USE_MOHEX_SEARCH = True     # batch expansion + Fuego RAVE + pattern priors (10-0 vs the old search)
+MOHEX_RAVE_INIT = 2.12
+MOHEX_RAVE_FINAL = 830.0
+MOHEX_FPU = 0.35            # first-play urgency
+MOHEX_PB = 2.47             # progressive bias constant
+MOHEX_EXPAND = 10           # visits before a node's children are created
+USE_BOOK = True             # opening book, search/book.json; missing file = no book
+USE_SWAP_MAP = False        # swap/opening from knowledge/swap_map.json ; off until validated
+USE_PHASE_TIME = False      # phase-weighted time manager, see search/timeman.py
+USE_NET = True              # network priors if search/net.bin exists (MoHex-style search only)
+NET_THRESHOLD = 256         # node visits before its children's priors come from the network
+NET_VALUE_WEIGHT = 0.0      # 0..1: blend the network's value into backed-up results (0 = rollouts only)
+USE_PATTERNS = False        # pattern priors from search/patterns.txt; off: lost 6-14 vs no patterns (8 CPUs)

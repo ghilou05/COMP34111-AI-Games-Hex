@@ -107,3 +107,49 @@ class FastCAgent(MyAgent):
     """MyAgent on the compiled core thinking 0.25 s per move (speed marks)."""
 
     move_seconds = 0.25
+
+
+class MoHexSearchAgent(MyAgent):
+    """MyAgent with the MoHex-style search (#38): batch expansion, Fuego RAVE,
+    first-play urgency and pattern priors (search/patterns.txt if present)."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_MOHEX_SEARCH = True
+
+
+class NoPatternsAgent(MyAgent):
+    """MyAgent with MoHex-style search but uniform priors (patterns.txt ignored)."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        from agents.Group018.search import ccore
+        if ccore.AVAILABLE:
+            ccore.load_patterns(path="/nonexistent")
+
+
+class W3SearchAgent(MyAgent):
+    """MyAgent with the week-3 C search (MoHex-style search off)."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_MOHEX_SEARCH = False
+
+
+class PhaseTimeAgent(MyAgent):
+    """MyAgent using the whole clock: phase-weighted budget, up to 7 s a move."""
+
+    move_seconds = 7.0
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_PHASE_TIME = True
+
+
+class NetValueAgent(MyAgent):
+    """MyAgent with the network's value head blended 50/50 with rollouts
+    (needs search/net.bin)."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.NET_VALUE_WEIGHT = 0.5

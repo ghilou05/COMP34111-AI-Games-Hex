@@ -1,5 +1,5 @@
 from agents.Group018 import config
-from agents.Group018.search import ccore
+from agents.Group018.search import book, ccore
 from agents.Group018.search.fastboard import FastBoard, RED, BLUE, SIZE, coords, index
 from agents.Group018.search.mcts import search as py_search
 from src.Colour import Colour
@@ -32,7 +32,9 @@ def best_move(state, budget_sec, priors=None):
     """
     board = FastBoard.from_engine_board(state.board)
     to_move = RED if state.to_play == Colour.RED else BLUE
-    cell, _ = search(board, to_move, budget_sec, _prior_list(priors))
+    cell = book.lookup(board.cells, to_move)      # opening book: instant
+    if cell is None:
+        cell, _ = search(board, to_move, budget_sec, _prior_list(priors))
     return coords(cell)
 
 

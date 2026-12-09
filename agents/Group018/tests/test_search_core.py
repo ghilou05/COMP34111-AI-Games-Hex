@@ -136,3 +136,166 @@ def test_time_manager_budget():
     assert 0.05 <= b < 1.0 and b == pytest.approx(10 / 50)
     tm.record(100.0)                                # over: minimum, never negative
     assert tm.budget(50, cap=1.0) == 0.05
+
+
+# ---- MoHex-style search and pattern priors (#38) ----
+
+@needs_c
+def test_pattern_key_matches_python():
+    from agents.Group018.bench.patterns import pattern_key
+    rng = random.Random(7)
+    for _ in range(3000):
+        cells = random_cells(rng, rng.random())
+        cell, me = rng.randrange(N * N), rng.choice([RED, BLUE])
+        assert ccore.pattern_key(cells, cell, me) == pattern_key(cells, cell, me)
+
+
+def test_pattern_key_symmetries():
+    from agents.Group018.bench.patterns import pattern_key
+    rng = random.Random(8)
+    for _ in range(500):
+        cells = random_cells(rng, 0.5)
+        c = rng.randrange(N * N)
+        # Blue on the transposed board with colours swapped = Red on the original
+        swap = {EMPTY: EMPTY, RED: BLUE, BLUE: RED}
+        t = [swap[cells[y * N + x]] for x in range(N) for y in range(N)]
+        x, y = divmod(c, N)
+        assert pattern_key(cells, c, RED) == pattern_key(t, y * N + x, BLUE)
+        # 180-degree rotation
+        r = cells[::-1]
+        assert pattern_key(cells, c, RED) == pattern_key(r, N * N - 1 - c, RED)
+
+
+@needs_c
+@pytest.mark.parametrize("threads", [1, 2])
+def test_mohex_search_finds_the_winning_cell(threads):
+    fb = FastBoard()
+    for x in range(10):
+        fb.cells[index(x, 5)] = RED
+    for y in range(N):
+        if y != 5:
+            fb.cells[index(10, y)] = BLUE
+    ccore.reset()
+    move, visits = ccore.search(fb, RED, 0.3, threads=threads, reuse=False, mohex=True)
+    assert move == index(10, 5)
+
+
+@needs_c
+def test_mohex_tree_reuse():
+    fb = FastBoard()
+    ccore.reset()
+    m1, _ = ccore.search(fb, RED, 0.2, threads=1, reuse=True, mohex=True)
+    fb.cells[m1] = RED
+    fb.cells[next(i for i in range(N * N) if fb.cells[i] == EMPTY)] = BLUE
+    ccore.search(fb, RED, 0.1, threads=1, reuse=True, mohex=True)
+    assert ccore.last_stats["reused"] == 1
+
+
+def test_mm_training_prefers_the_played_pattern():
+    from agents.Group018.bench.train_patterns import train
+    a, b = (0, 1), (0, 2)
+    positions = [(a, [a, b, b])] * 30 + [(b, [a, b, b])] * 5
+    gamma, _ = train(positions, iters=50, prior=1.0)
+    assert gamma[a] > 3 * gamma[b]
+
+
+# ---- opening book ----
+
+def test_book_lookup(tmp_path, monkeypatch):
+    import json
+    from agents.Group018.search import book
+    cells = [EMPTY] * (N * N)
+    cells[index(1, 2)] = RED
+    cells[index(5, 5)] = BLUE
+    path = tmp_path / "book.json"
+    path.write_text(json.dumps({book.key(cells, RED): index(3, 3)}))
+    book.load(str(path))
+    assert book.lookup(cells, RED) == index(3, 3)
+    assert book.lookup(cells, BLUE) is None                 # other side to move
+    cells[index(3, 3)] = BLUE
+    assert book.lookup(cells, RED) is None                  # book cell taken: ignore
+    monkeypatch.setattr(config, "USE_BOOK", False)
+    cells[index(3, 3)] = EMPTY
+    assert book.lookup(cells, RED) is None
+    book.load("/nonexistent")
+
+
+@needs_c
+def test_make_book_positions_and_one_entry(tmp_path):
+    from agents.Group018.bench import make_book
+    from agents.Group018.search import book
+    pos = make_book.positions()
+    assert 120 <= len(pos) <= 120 + 121
+    out = tmp_path / "b.json"
+    make_book.main(["--budget", "0.05", "--threads", "1", "--limit", "2", "--out", str(out)])
+    book.load(str(out))
+    fb, to_move = pos[0]
+    assert book.lookup(fb.cells, to_move) is not None
+    book.load("/nonexistent")
+
+
+def test_phase_time_budget():
+    from agents.Group018.search.timeman import phase_weight
+    tm = TimeManager()
+    # empty board: 280 s / 60.5 moves * 0.5 (opening)
+    assert tm.budget(121, cap=7.0, phases=True) == pytest.approx(280 / 60.5 * 0.5)
+    # middlegame gets more than the flat share, capped
+    assert tm.budget(60, cap=7.0, phases=True) == pytest.approx(min(7.0, 280 / 30 * 1.6))
+    assert phase_weight(10) == 0.6
+    assert tm.budget(60, cap=7.0) == pytest.approx(min(7.0, 280 / 30))
+
+
+# ---- neural network in the C search ----
+
+@needs_c
+def test_c_network_matches_pytorch(tmp_path):
+    torch = pytest.importorskip("torch")
+    from agents.Group018.search import export_net
+    from agents.Group018.search.netref import HexNet, canonical_cell, encode
+    torch.manual_seed(0)
+    net = HexNet(blocks=2, filters=16, value_hidden=16)
+    for m in net.modules():          # non-trivial BatchNorm statistics
+        if isinstance(m, torch.nn.BatchNorm2d):
+            m.running_mean.uniform_(-0.5, 0.5)
+            m.running_var.uniform_(0.5, 2.0)
+            m.weight.data.uniform_(0.5, 1.5)
+            m.bias.data.uniform_(-0.2, 0.2)
+    net.eval()
+    path = export_net.export(net, str(tmp_path / "net.bin"))
+    assert ccore.load_net(path, threshold=64)
+    rng = random.Random(9)
+    for _ in range(20):
+        cells = random_cells(rng, rng.random() * 0.8)
+        for to_move in (RED, BLUE):
+            with torch.no_grad():
+                p, v = net(encode(cells, to_move).unsqueeze(0))
+            got = ccore.net_eval(cells, to_move)
+            assert got is not None
+            logits, value = got
+            for cell in range(N * N):
+                assert abs(logits[cell] - p[0, canonical_cell(cell, to_move)].item()) < 1e-3
+            assert abs(value - v.item()) < 1e-4
+    # the search runs with the network on and still finds the forced win
+    fb = FastBoard()
+    for x in range(10):
+        fb.cells[index(x, 5)] = RED
+    for y in range(N):
+        if y != 5:
+            fb.cells[index(10, y)] = BLUE
+    ccore.reset()
+    move, _ = ccore.search(fb, RED, 0.3, threads=2, reuse=False, mohex=True, net=True)
+    assert move == index(10, 5)
+    # value head blended in: the search still runs and returns a legal move
+    import agents.Group018.config as cfg
+    old = cfg.NET_VALUE_WEIGHT
+    try:
+        for w in (0.5, 1.0):
+            cfg.NET_VALUE_WEIGHT = w
+            ccore.reset()
+            fb2 = FastBoard()
+            m, visits = ccore.search(fb2, BLUE, 0.2, threads=2, reuse=False, mohex=True, net=True)
+            assert fb2.cells[m] == EMPTY and sum(visits) > 100
+            assert 0.0 <= ccore.last_stats["win_rate"] <= 1.0
+    finally:
+        cfg.NET_VALUE_WEIGHT = old
+    ccore.net_loaded = False   # leave other tests without a network
