@@ -2,7 +2,7 @@ import math
 import random
 import time
 
-from agents.Group018.search.fastboard import FastBoard, RED, BLUE
+from agents.Group018.search.fastboard import FastBoard, RED, BLUE, SIZE
 from agents.Group018 import config
 from agents.Group018.knowledge.rollout import bridge_rollout
 
@@ -30,7 +30,7 @@ def uct_value(child, parent_visits):
 
 
 def search(root_board, to_move, budget_sec):
-    """Return the best cell (flat index) for `to_move`, within budget_sec."""
+    """Return (best cell, root visit counts) for `to_move`, within budget_sec."""
     deadline = time.perf_counter() + budget_sec
     root = Node(None, None, None, root_board.empty_cells())
 
@@ -69,5 +69,10 @@ def search(root_board, to_move, budget_sec):
                 node.wins += 1
             node = node.parent
 
-    best = max(root.children, key=lambda ch: uct_value(ch, ch.visits))
-    return best.move
+    best = max(root.children, key=lambda ch: ch.visits)
+
+    visits = [0] * SIZE * SIZE             # one slot per board cell
+    for child in root.children:
+        visits[child.move] = child.visits     # child.move is already a flat index
+    return best.move, visits
+    

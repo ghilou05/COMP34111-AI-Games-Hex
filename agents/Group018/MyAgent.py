@@ -13,21 +13,23 @@ from __future__ import annotations
 
 import random
 import sys
+import time
 import traceback
 
+from agents.Group018 import config
 from agents.Group018.core import BoardState
 from agents.Group018.knowledge.opening import opening_or_swap
 from agents.Group018.knowledge.tactics import tactical_move
 from agents.Group018.search import best_move
+from agents.Group018.search.timeman import TimeManager
 from src.AgentBase import AgentBase
 from src.Board import Board
 from src.Colour import Colour
 from src.Move import Move
 
 
-# Fixed thinking time per move. Safe: at most ~61 of our moves on 11x11,
-# so about 61s of the 300s clock.
-# TODO: replace this with a proper time manager.
+# Most thinking time per move. The time manager (search/timeman.py) may give
+# less when the clock runs low; at most ~61 of our moves on 11x11.
 MOVE_SECONDS = 1.0
 
 
@@ -40,8 +42,22 @@ class MyAgent(AgentBase):
 
     def __init__(self, colour: Colour):
         super().__init__(colour)
+        self.clock = TimeManager()
 
     def make_move(self, turn: int, board: Board, opp_move: Move | None) -> Move:
+        start = time.perf_counter()
+        try:
+            return self._choose(turn, board, opp_move)
+        finally:
+            self.clock.record(time.perf_counter() - start)
+
+    def _budget(self, board: Board) -> float:
+        if not getattr(config, "USE_TIME_MANAGER", False):
+            return self.move_seconds
+        empties = sum(t.colour is None for row in board.tiles for t in row)
+        return self.clock.budget(empties, self.move_seconds)
+
+    def _choose(self, turn: int, board: Board, opp_move: Move | None) -> Move:
         try:
             # Read our colour every move: it changes if a swap happens.
             state = BoardState.from_board(board, to_play=self.colour)
@@ -56,7 +72,7 @@ class MyAgent(AgentBase):
             if move is not None:
                 return move
 
-            x, y = best_move(state, self.move_seconds) # Calls MCTS search
+            x, y = best_move(state, self._budget(board)) # Calls MCTS search
             return Move(x, y)
         except Exception:
             # Don't crash, fall back to any legal move, but report the bug

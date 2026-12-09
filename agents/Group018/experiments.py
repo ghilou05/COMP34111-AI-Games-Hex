@@ -8,6 +8,10 @@ them head-to-head against the real MyAgent:
     "agents.Group018.experiments PureMCTSAgent"       # no knowledge code at all
     "agents.Group018.experiments QuickAgent"          # 0.5 s per move
     "agents.Group018.experiments LongThinkAgent"      # 3 s per move
+    "agents.Group018.experiments PythonCoreAgent"     # Python MCTS, no C core
+    "agents.Group018.experiments RaveAgent"           # RAVE on
+    "agents.Group018.experiments NoReuseAgent"        # no tree reuse / extend
+    "agents.Group018.experiments FastCAgent"          # C core, 0.25 s per move
 
 How the switch works: search/mcts.py reads config.USE_BRIDGE_ROLLOUT every
 rollout, and each agent runs in its own process with its own copy of
@@ -73,3 +77,33 @@ class LongThinkAgent(MyAgent):
     """MyAgent thinking 3 s per move (~180 s of the 300 s clock at most)."""
 
     move_seconds = 3.0
+
+class PythonCoreAgent(MyAgent):
+    """MyAgent forced onto the pure-Python MCTS (no compiled core)."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_C_CORE = False
+
+
+class RaveAgent(MyAgent):
+    """MyAgent with RAVE/AMAF on (#33)."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_RAVE = True
+
+
+class NoReuseAgent(MyAgent):
+    """MyAgent without tree reuse (#34) or extend-on-unstable (#32)."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_TREE_REUSE = False
+        config.USE_EXTEND_UNSTABLE = False
+
+
+class FastCAgent(MyAgent):
+    """MyAgent on the compiled core thinking 0.25 s per move (speed marks)."""
+
+    move_seconds = 0.25
