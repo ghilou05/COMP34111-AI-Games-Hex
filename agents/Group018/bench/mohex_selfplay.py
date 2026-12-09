@@ -125,6 +125,15 @@ def finish_with_our_search(cells, colour):
 
 
 def play_game(args):
+    """One game; a game that fails for any reason is skipped, not fatal."""
+    try:
+        return _game(args)
+    except Exception as e:  # never let one bad game stop a long run
+        print(f"game {args[0]} skipped: {e}", flush=True)
+        return []
+
+
+def _game(args):
     game_id, path, seconds, random_opening, seed = args
     rng = random.Random(seed)
     g = GTP(path, seconds, 1)
