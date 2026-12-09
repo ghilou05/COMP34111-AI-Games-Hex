@@ -29,3 +29,5 @@ MOHEX_EXPAND = 10           # visits before a node's children are created
 USE_BOOK = True             # opening book, search/book.json; missing file = no book
 USE_SWAP_MAP = False        # swap/opening from knowledge/swap_map.json ; off until validated
 USE_PHASE_TIME = False      # phase-weighted time manager, see search/timeman.py
+USE_NET = True              # network priors if search/net.bin exists (MoHex-style search only)
+NET_THRESHOLD = 256         # node visits before its children's priors come from the network

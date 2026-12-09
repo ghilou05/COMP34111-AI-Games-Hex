@@ -243,3 +243,46 @@ def test_phase_time_budget():
     assert tm.budget(60, cap=7.0, phases=True) == pytest.approx(min(7.0, 280 / 30 * 1.6))
     assert phase_weight(10) == 0.6
     assert tm.budget(60, cap=7.0) == pytest.approx(min(7.0, 280 / 30))
+
+
+# ---- neural network in the C search ----
+
+@needs_c
+def test_c_network_matches_pytorch(tmp_path):
+    torch = pytest.importorskip("torch")
+    from agents.Group018.search import export_net
+    from agents.Group018.search.netref import HexNet, canonical_cell, encode
+    torch.manual_seed(0)
+    net = HexNet(blocks=2, filters=16, value_hidden=16)
+    for m in net.modules():          # non-trivial BatchNorm statistics
+        if isinstance(m, torch.nn.BatchNorm2d):
+            m.running_mean.uniform_(-0.5, 0.5)
+            m.running_var.uniform_(0.5, 2.0)
+            m.weight.data.uniform_(0.5, 1.5)
+            m.bias.data.uniform_(-0.2, 0.2)
+    net.eval()
+    path = export_net.export(net, str(tmp_path / "net.bin"))
+    assert ccore.load_net(path, threshold=64)
+    rng = random.Random(9)
+    for _ in range(20):
+        cells = random_cells(rng, rng.random() * 0.8)
+        for to_move in (RED, BLUE):
+            with torch.no_grad():
+                p, v = net(encode(cells, to_move).unsqueeze(0))
+            got = ccore.net_eval(cells, to_move)
+            assert got is not None
+            logits, value = got
+            for cell in range(N * N):
+                assert abs(logits[cell] - p[0, canonical_cell(cell, to_move)].item()) < 1e-3
+            assert abs(value - v.item()) < 1e-4
+    # the search runs with the network on and still finds the forced win
+    fb = FastBoard()
+    for x in range(10):
+        fb.cells[index(x, 5)] = RED
+    for y in range(N):
+        if y != 5:
+            fb.cells[index(10, y)] = BLUE
+    ccore.reset()
+    move, _ = ccore.search(fb, RED, 0.3, threads=2, reuse=False, mohex=True, net=True)
+    assert move == index(10, 5)
+    ccore.net_loaded = False   # leave other tests without a network

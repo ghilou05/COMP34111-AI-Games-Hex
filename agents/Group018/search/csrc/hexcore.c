@@ -33,6 +33,7 @@
  * Build: see agents/Group018/build.sh. Valid C99 and C++.
  */
 #include <math.h>
+#include <stdio.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -52,6 +53,7 @@
 #define F_EXTEND 4
 #define F_REUSE 8
 #define F_MOHEX 16
+#define F_NET 32
 
 /* ---------------------------------------------------------------- tables */
 
@@ -218,6 +220,7 @@ typedef struct {
     float prior; /* MoHex mode: normalised pattern prior */
     int8_t move, mover;
     int16_t nchild;
+    int8_t netdone; /* children's priors already come from the network */
 } Node;
 
 typedef struct {
@@ -269,6 +272,7 @@ static int new_node(TState *t, int move, int mover) {
     n->mover = (int8_t)mover;
     n->nchild = 0;
     n->prior = 0;
+    n->netdone = 0;
     return t->used++;
 }
 
@@ -355,6 +359,125 @@ static void iterate(TState *t, const Params *p) {
                 }
     }
     t->iters++;
+}
+
+/* --------------------------------------------------------- neural network */
+/* Forward pass of search/netref.py's HexNet (BatchNorm folded in by
+   search/export_net.py). Weights are read-only and shared by all threads;
+   each call uses its own stack buffers. */
+
+#define NET_MAXF 128
+typedef struct {
+    int blocks, f, vh;
+    float *stem_w, *stem_b;
+    float **cw, **cb; /* 2 * blocks convs */
+    float *pw, *pb, *pfw, *pfb, *vw, *vb, *v1w, *v1b, *v2w, *v2b;
+} Net;
+static Net NET;
+static int net_ready = 0;
+static int MX_NET_THRESHOLD = 64; /* node visits before its priors come from the net */
+
+/* Activations use a zero-bordered 13x13 layout (PS = 169 floats per channel),
+   so every 3x3 tap is one contiguous shifted multiply-add over the board
+   that the compiler vectorises (AVX2/FMA with -march=x86-64-v3). */
+#define PW 13
+#define PS (PW * PW)
+#define PIN(i) (((i) / SIZE + 1) * PW + (i) % SIZE + 1) /* cell -> padded index */
+static int border_mask_ready = 0;
+static float BORDER[PS]; /* 1 inside the board, 0 on the border */
+
+static void conv3(const float *in, int C, float *out, int Fo, const float *w, const float *b,
+                  const float *res) {
+    const int lo = PW + 1, hi = PS - PW - 1; /* first/last interior index range */
+    for (int f = 0; f < Fo; f++) {
+        float acc[PS];
+        for (int p = 0; p < PS; p++) acc[p] = b[f];
+        for (int c = 0; c < C; c++) {
+            const float *ic = in + c * PS, *wk = w + (f * C + c) * 9;
+            for (int ky = -1; ky <= 1; ky++)
+                for (int kx = -1; kx <= 1; kx++) {
+                    const float k = wk[(ky + 1) * 3 + (kx + 1)];
+                    const float *src = ic + ky * PW + kx;
+                    for (int p = lo; p < hi; p++) acc[p] += k * src[p];
+                }
+        }
+        float *o = out + f * PS;
+        if (res) {
+            const float *r = res + f * PS;
+            for (int p = 0; p < PS; p++) { float v = acc[p] + r[p]; o[p] = (v > 0 ? v : 0) * BORDER[p]; }
+        } else
+            for (int p = 0; p < PS; p++) o[p] = (acc[p] > 0 ? acc[p] : 0) * BORDER[p];
+    }
+}
+
+/* Policy logits (indexed by board cell) and value for the side to move. */
+static void net_forward(const int8_t *g, int me, float *logits, float *value) {
+    int F = NET.f;
+    if (!border_mask_ready) {
+        for (int p = 0; p < PS; p++) BORDER[p] = 0;
+        for (int i = 0; i < CELLS; i++) BORDER[PIN(i)] = 1;
+        border_mask_ready = 1;
+    }
+    float in[3 * PS], A[NET_MAXF * PS], B[NET_MAXF * PS], T[NET_MAXF * PS];
+    memset(in, 0, sizeof in);
+    for (int i = 0; i < CELLS; i++) {
+        int x = i / SIZE, y = i % SIZE;
+        int q = PIN(me == RED ? i : y * SIZE + x); /* canonical (Blue: transposed) */
+        in[q] = g[i] == me;
+        in[PS + q] = g[i] == 3 - me;
+        in[2 * PS + q] = 1.0f;
+    }
+    conv3(in, 3, A, F, NET.stem_w, NET.stem_b, NULL);
+    for (int k = 0; k < NET.blocks; k++) {
+        conv3(A, F, T, F, NET.cw[2 * k], NET.cb[2 * k], NULL);
+        conv3(T, F, B, F, NET.cw[2 * k + 1], NET.cb[2 * k + 1], A);
+        memcpy(A, B, sizeof(float) * F * PS);
+    }
+    float h[2 * CELLS];
+    for (int c = 0; c < 2; c++)
+        for (int i = 0; i < CELLS; i++) {
+            float v = NET.pb[c];
+            for (int f = 0; f < F; f++) v += NET.pw[c * F + f] * A[f * PS + PIN(i)];
+            h[c * CELLS + i] = v > 0 ? v : 0;
+        }
+    for (int o = 0; o < CELLS; o++) {
+        float v = NET.pfb[o];
+        const float *w = NET.pfw + o * 2 * CELLS;
+        for (int k = 0; k < 2 * CELLS; k++) v += w[k] * h[k];
+        int x = o / SIZE, y = o % SIZE;
+        logits[me == RED ? o : y * SIZE + x] = v; /* back to board cells */
+    }
+    if (value) {
+        float vh[CELLS], hid[NET_MAXF * 4];
+        for (int i = 0; i < CELLS; i++) {
+            float v = NET.vb[0];
+            for (int f = 0; f < F; f++) v += NET.vw[f] * A[f * PS + PIN(i)];
+            vh[i] = v > 0 ? v : 0;
+        }
+        for (int j = 0; j < NET.vh; j++) {
+            float v = NET.v1b[j];
+            for (int p = 0; p < CELLS; p++) v += NET.v1w[j * CELLS + p] * vh[p];
+            hid[j] = v > 0 ? v : 0;
+        }
+        float v = NET.v2b[0];
+        for (int j = 0; j < NET.vh; j++) v += NET.v2w[j] * hid[j];
+        *value = tanhf(v);
+    }
+}
+
+/* Replace the children's priors of `node` by the network's policy. */
+static void net_priors(TState *t, int node, const int8_t *g, int colour) {
+    float logits[CELLS], mx = -1e30f, sum = 0;
+    Node *P = t->pool;
+    net_forward(g, colour, logits, NULL);
+    for (int c = P[node].child; c >= 0; c = P[c].sib)
+        if (logits[P[c].move] > mx) mx = logits[P[c].move];
+    for (int c = P[node].child; c >= 0; c = P[c].sib) {
+        P[c].prior = expf(logits[P[c].move] - mx);
+        sum += P[c].prior;
+    }
+    for (int c = P[node].child; c >= 0; c = P[c].sib) P[c].prior /= sum;
+    P[node].netdone = 1;
 }
 
 /* ------------------------------------------------------- patterns (#38) */
@@ -469,6 +592,9 @@ static void iterate_mohex(TState *t, const Params *p) {
             if (node != t->root && P[node].visits < MX_EXPAND) break;
             if (!expand_all(t, node, g, colour, last, p)) break;
         }
+        if ((p->flags & F_NET) && net_ready && !P[node].netdone &&
+            (node == t->root || P[node].visits >= MX_NET_THRESHOLD))
+            net_priors(t, node, g, colour);
         float lnN = p->c > 0 ? logf((float)P[node].visits + 1) : 0.0f;
         float p1 = 1.0f / MX_RAVE_INIT, p2 = 1.0f / MX_RAVE_FINAL;
         int best = -1;
@@ -674,6 +800,45 @@ void hc_set_patterns(const float *gamma, int n) {
         for (int l = 0; l < 2; l++)
             for (int i = 0; i < NPAT; i++) GAMMA[l][i] = gamma[l * NPAT + i] > 0 ? gamma[l * NPAT + i] : 1e-6f;
     hc_reset();
+}
+
+/* Load search/export_net.py output. Returns 1 on success, 0 on failure. */
+int hc_load_net(const char *path, int threshold) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    char magic[4];
+    int hdr[3];
+    if (fread(magic, 1, 4, f) != 4 || memcmp(magic, "HXN1", 4) || fread(hdr, sizeof(int), 3, f) != 3 ||
+        hdr[1] > NET_MAXF || hdr[2] > NET_MAXF * 4 || hdr[0] < 0 || hdr[0] > 64) {
+        fclose(f);
+        return 0;
+    }
+    int B = hdr[0], F = hdr[1], H = hdr[2], ok = 1;
+#define RD(ptr, n) do { ptr = (float *)malloc(sizeof(float) * (n)); if (!ptr || fread(ptr, sizeof(float), (n), f) != (size_t)(n)) ok = 0; } while (0)
+    Net n;
+    n.blocks = B; n.f = F; n.vh = H;
+    RD(n.stem_w, F * 3 * 9); RD(n.stem_b, F);
+    n.cw = (float **)malloc(sizeof(float *) * 2 * (B ? B : 1));
+    n.cb = (float **)malloc(sizeof(float *) * 2 * (B ? B : 1));
+    for (int k = 0; k < 2 * B && ok; k++) { RD(n.cw[k], F * F * 9); RD(n.cb[k], F); }
+    RD(n.pw, 2 * F); RD(n.pb, 2); RD(n.pfw, CELLS * 2 * CELLS); RD(n.pfb, CELLS);
+    RD(n.vw, F); RD(n.vb, 1); RD(n.v1w, H * CELLS); RD(n.v1b, H); RD(n.v2w, H); RD(n.v2b, 1);
+#undef RD
+    fclose(f);
+    if (!ok) return 0;
+    init_tables();
+    NET = n;
+    net_ready = 1;
+    if (threshold > 0) MX_NET_THRESHOLD = threshold;
+    hc_reset();
+    return 1;
+}
+
+/* Network output for tests: logits[121] by board cell, value for to_move. */
+int hc_net_eval(const int8_t *cells, int to_move, float *logits, float *value) {
+    if (!net_ready) return 0;
+    net_forward(cells, to_move, logits, value);
+    return 1;
 }
 
 int hc_pattern_key(const int8_t *cells, int cell, int me) {

@@ -15,7 +15,7 @@ from agents.Group018 import config
 from agents.Group018.search.fastboard import SIZE
 
 CELLS = SIZE * SIZE
-F_BRIDGE, F_RAVE, F_EXTEND, F_REUSE, F_MOHEX = 1, 2, 4, 8, 16
+F_BRIDGE, F_RAVE, F_EXTEND, F_REUSE, F_MOHEX, F_NET = 1, 2, 4, 8, 16, 32
 NPAT = 5 ** 6
 PATTERN_FILE = None  # set below: search/patterns.txt
 
@@ -55,6 +55,9 @@ if AVAILABLE:
     _lib.hc_set_mohex.argtypes = [ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_int]
     _lib.hc_set_patterns.argtypes = [ctypes.POINTER(ctypes.c_float), ctypes.c_int]
     _lib.hc_pattern_key.argtypes = [ctypes.POINTER(ctypes.c_int8), ctypes.c_int, ctypes.c_int]
+    _lib.hc_load_net.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    _lib.hc_net_eval.argtypes = [ctypes.POINTER(ctypes.c_int8), ctypes.c_int,
+                                 ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float)]
 
 last_stats = {}  # iterations, nodes, extended, reused threads of the last search
 
@@ -96,11 +99,34 @@ def _apply_mohex_params():
         _mohex_params = params
 
 
+NET_FILE = os.path.join(_HERE, "net.bin")
+net_loaded = False
+
+
+def load_net(path=None, threshold=None):
+    """Load a network exported by search/export_net.py. Returns True if loaded."""
+    global net_loaded
+    p = path or NET_FILE
+    if not os.path.exists(p):
+        return False
+    t = threshold if threshold is not None else getattr(config, "NET_THRESHOLD", 64)
+    net_loaded = bool(_lib.hc_load_net(p.encode(), int(t)))
+    return net_loaded
+
+
+def net_eval(cells, to_move):
+    """(logits by board cell, value for to_move) from the C network, for tests."""
+    logits, value = (ctypes.c_float * CELLS)(), ctypes.c_float()
+    if not _lib.hc_net_eval(_Cells(*cells), to_move, logits, ctypes.byref(value)):
+        return None
+    return list(logits), value.value
+
+
 def pattern_key(cells, cell, me):
     return _lib.hc_pattern_key(_Cells(*cells), cell, me)
 
 
-def _flags(bridge=None, rave=None, extend=None, reuse=None, mohex=None):
+def _flags(bridge=None, rave=None, extend=None, reuse=None, mohex=None, net=None):
     pick = lambda v, name, default: getattr(config, name, default) if v is None else v
     f = 0
     if pick(bridge, "USE_BRIDGE_ROLLOUT", True):
@@ -113,6 +139,8 @@ def _flags(bridge=None, rave=None, extend=None, reuse=None, mohex=None):
         f |= F_REUSE
     if pick(mohex, "USE_MOHEX_SEARCH", False):
         f |= F_MOHEX
+    if pick(net, "USE_NET", True) and net_loaded:
+        f |= F_NET
     return f
 
 
@@ -168,3 +196,4 @@ def rollout_rate(cells, to_move, bridge=False, seconds=1.0):
 
 if AVAILABLE:
     load_patterns()
+    load_net()

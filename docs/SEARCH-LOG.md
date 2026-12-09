@@ -76,6 +76,27 @@ map would swap only 6 of 121 openings, where expert practice swaps nearly
 every central opening (closer to Ghiles's distance rule). So
 `USE_SWAP_MAP = False` until it beats the rule in games.
 
+## Week 3f: network inside the C search
+
+The C core can now run a policy/value network (`search/netref.py` HexNet, an
+AlphaZero-style ResNet) during the MoHex-style search, the MoHex-CNN way:
+when a node reaches `NET_THRESHOLD` visits (and always at the root), its
+children's priors are replaced by the network's policy (softmax over the
+legal moves). Training stays in PyTorch; `search/export_net.py` folds
+BatchNorm into the convolutions and writes `search/net.bin`, which
+`search/ccore.py` loads at start-up. No file = no network (patterns only).
+
+- Input, canonical for the side to move: Blue positions are transposed with
+  colours swapped. Planes: mine, theirs, all-ones. Output: 121 policy
+  logits + tanh value. Same encoding in `netref.encode` and the C code.
+- Test: the C forward pass matches PyTorch to 1e-3 on random positions for
+  both colours, with non-trivial BatchNorm statistics.
+- Cost on one core: 4 blocks x 32 filters 0.66 ms per evaluation; 6x64
+  3.7 ms; 10x128 25 ms. With `NET_THRESHOLD = 256` a 4x32 network costs
+  about 27% of the iterations (79k -> 58k per second per thread).
+  Bigger networks need a higher threshold.
+- The value head is exported and evaluated but not used by the search yet.
+
 ## Week 3e: self-play data fix
 
 Bug found: `bench/selfplay.py` imported the Python `mcts.search` directly, so
