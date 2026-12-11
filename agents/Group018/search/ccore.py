@@ -108,8 +108,8 @@ def _apply_stop_params():
     global _stop_params
     decided = getattr(config, "USE_FAST_DECIDED", False)
     params = (int(bool(getattr(config, "USE_EARLY_STOP", False))),
-              float(getattr(config, "FAST_WIN_RATE", 0.95)) if decided else 2.0,
-              float(getattr(config, "FAST_LOSS_RATE", 0.05)) if decided else -1.0,
+              float(getattr(config, "FAST_WIN_RATE", 0.98)) if decided else 2.0,
+              float(getattr(config, "FAST_LOSS_RATE", 0.02)) if decided else -1.0,
               float(getattr(config, "STOP_MIN_FRACTION", 0.1)),
               int(getattr(config, "STOP_MIN_VISITS", 2000)))
     if params != _stop_params:

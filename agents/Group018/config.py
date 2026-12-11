@@ -35,7 +35,7 @@ USE_PATTERNS = False        # pattern priors from search/patterns.txt; off: lost
 # ---- Stopping before the move's time is up (speed mark) ----
 USE_EARLY_STOP = True       # stop once the best move can't be caught in the time left (#43)
 USE_FAST_DECIDED = True     # stop once the game looks decided (#44)
-FAST_WIN_RATE = 0.95        # chosen move's win rate at or above this: play it
-FAST_LOSS_RATE = 0.05       # at or below this: more thinking won't save the game
+FAST_WIN_RATE = 0.98        # chosen move's win rate at or above this: play it
+FAST_LOSS_RATE = 0.02       # at or below this: more thinking won't save the game
 STOP_MIN_FRACTION = 0.1     # never stop before this fraction of the move's budget
 STOP_MIN_VISITS = 2000      # nor before the best move has this many visits
