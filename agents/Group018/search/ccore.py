@@ -57,14 +57,16 @@ if AVAILABLE:
     _lib.hc_pattern_key.argtypes = [ctypes.POINTER(ctypes.c_int8), ctypes.c_int, ctypes.c_int]
     _lib.hc_load_net.argtypes = [ctypes.c_char_p, ctypes.c_int]
     _lib.hc_set_net_value.argtypes = [ctypes.c_float]
+    _lib.hc_set_stop.argtypes = [ctypes.c_int, ctypes.c_float, ctypes.c_float, ctypes.c_double, ctypes.c_int]
     _lib.hc_net_eval.argtypes = [ctypes.POINTER(ctypes.c_int8), ctypes.c_int,
                                  ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float)]
 
-last_stats = {}  # iterations, nodes, extended, reused threads of the last search
+last_stats = {}  # iterations, nodes, extended, reused threads, win rate, ... of the last search
 
 
 PATTERN_FILE = os.path.join(_HERE, "patterns.txt")
 _mohex_params = None
+_stop_params = None
 
 
 def load_patterns(path=None):
@@ -99,6 +101,20 @@ def _apply_mohex_params():
         _lib.hc_set_mohex(*params)
         _mohex_params = params
     _lib.hc_set_net_value(float(getattr(config, "NET_VALUE_WEIGHT", 0.0)))
+    _apply_stop_params()
+
+
+def _apply_stop_params():
+    global _stop_params
+    decided = getattr(config, "USE_FAST_DECIDED", False)
+    params = (int(bool(getattr(config, "USE_EARLY_STOP", False))),
+              float(getattr(config, "FAST_WIN_RATE", 0.98)) if decided else 2.0,
+              float(getattr(config, "FAST_LOSS_RATE", 0.02)) if decided else -1.0,
+              float(getattr(config, "STOP_MIN_FRACTION", 0.1)),
+              int(getattr(config, "STOP_MIN_VISITS", 2000)))
+    if params != _stop_params:
+        _lib.hc_set_stop(*params)
+        _stop_params = params
 
 
 NET_FILE = os.path.join(_HERE, "net.bin")
@@ -165,7 +181,8 @@ def search(root_board, to_move, budget_sec, priors=None, threads=None, **flags):
         getattr(config, "RAVE_K", 500.0), getattr(config, "EXTEND_FRACTION", 0.5),
         visits, stats)
     last_stats.update(iterations=stats[0], nodes=stats[1], extended=bool(stats[2]), reused=stats[3],
-                      win_rate=stats[4] / 1e6 if stats[4] >= 0 else None, best_visits=stats[5])
+                      win_rate=stats[4] / 1e6 if stats[4] >= 0 else None, best_visits=stats[5],
+                      stopped_early=bool(_lib.hc_stopped_early()))
     return move, list(visits)
 
 

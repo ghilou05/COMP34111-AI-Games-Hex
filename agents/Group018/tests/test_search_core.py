@@ -299,3 +299,55 @@ def test_c_network_matches_pytorch(tmp_path):
     finally:
         cfg.NET_VALUE_WEIGHT = old
     ccore.net_loaded = False   # leave other tests without a network
+
+
+def _decided_board():
+    """Red needs (10, 5) to win and it is Red's turn: one move is far ahead."""
+    fb = FastBoard()
+    for x in range(10):
+        fb.cells[index(x, 5)] = RED
+    for y in range(N):
+        if y != 5:
+            fb.cells[index(10, y)] = BLUE
+    return fb
+
+
+def _timed_search(fb, budget, monkeypatch, early, decided):
+    import time
+    monkeypatch.setattr(config, "USE_EARLY_STOP", early)
+    monkeypatch.setattr(config, "USE_FAST_DECIDED", decided)
+    ccore.reset()
+    t0 = time.perf_counter()
+    move, _ = ccore.search(fb, RED, budget, threads=2, reuse=False, mohex=True, extend=False)
+    return move, time.perf_counter() - t0
+
+
+@needs_c
+@pytest.mark.parametrize("early,decided", [(True, False), (False, True)])
+def test_search_stops_early_when_the_move_is_clear(monkeypatch, early, decided):
+    move, took = _timed_search(_decided_board(), 1.0, monkeypatch, early, decided)
+    assert move == index(10, 5)
+    assert ccore.last_stats["stopped_early"]
+    assert took < 0.6
+
+
+@needs_c
+def test_search_uses_its_time_with_stopping_off(monkeypatch):
+    move, took = _timed_search(_decided_board(), 0.3, monkeypatch, False, False)
+    assert move == index(10, 5)
+    assert not ccore.last_stats["stopped_early"]
+    assert took >= 0.29
+
+
+@needs_c
+def test_open_board_uses_most_of_its_time(monkeypatch):
+    # Several moves are close, so the search can only stop in the last moments.
+    import time
+    fb = FastBoard()
+    fb.cells[index(5, 5)] = RED
+    monkeypatch.setattr(config, "USE_EARLY_STOP", True)
+    monkeypatch.setattr(config, "USE_FAST_DECIDED", True)
+    ccore.reset()
+    t0 = time.perf_counter()
+    ccore.search(fb, BLUE, 0.5, threads=2, reuse=False, mohex=True, extend=False)
+    assert time.perf_counter() - t0 > 0.35

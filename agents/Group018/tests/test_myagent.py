@@ -63,3 +63,39 @@ def test_legal_move_with_either_rollout(bridges, monkeypatch):
     b.set_tile_colour(5, 5, Colour.BLUE)
     m = fast(MyAgent(Colour.RED)).make_move(3, b, Move(5, 5))
     assert b.tiles[m.x][m.y].colour is None
+
+def test_error_falls_back_to_the_python_search(monkeypatch):
+    import agents.Group018.MyAgent as agent_module
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("search broke")
+
+    called = []
+    real = agent_module.py_search
+
+    def spy(*args, **kwargs):
+        called.append(True)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(agent_module, "best_move", broken)
+    monkeypatch.setattr(agent_module, "py_search", spy)
+    monkeypatch.setattr(agent_module, "FALLBACK_SECONDS", 0.05)
+    b = Board(11)
+    b.set_tile_colour(5, 5, Colour.BLUE)
+    m = fast(MyAgent(Colour.RED)).make_move(3, b, Move(5, 5))
+    assert called
+    assert b.tiles[m.x][m.y].colour is None
+
+
+def test_random_move_if_the_fallback_also_fails(monkeypatch):
+    import agents.Group018.MyAgent as agent_module
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("broke")
+
+    monkeypatch.setattr(agent_module, "best_move", broken)
+    monkeypatch.setattr(agent_module, "py_search", broken)
+    b = Board(11)
+    b.set_tile_colour(5, 5, Colour.BLUE)
+    m = fast(MyAgent(Colour.RED)).make_move(3, b, Move(5, 5))
+    assert b.tiles[m.x][m.y].colour is None
