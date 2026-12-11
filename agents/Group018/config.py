@@ -1,11 +1,9 @@
 """Group 18 feature flags and shared constants."""
 
-USE_STUDENT = False
 # MCTS rollouts save cut bridges instead of filling the board
 # purely at random. More accurate per rollout, ~10x fewer rollouts.
 USE_BRIDGE_ROLLOUT = True
 TEACHER_BUDGET_SEC = 10.0
-MATCH_BUDGET_SEC = 1.0
 
 # ---- Search (owner B, issues #28-#35; see docs/SEARCH-LOG.md) ----
 USE_C_CORE = True           # compiled core if libhexcore.so loads, else Python MCTS
@@ -20,7 +18,7 @@ PRIOR_WEIGHT = 1.0          # root progressive bias weight (#35)
 UCT_C = 1.4
 
 # ---- MoHex-style search (#38; Huang et al. 2013, Benzene defaults) ----
-USE_MOHEX_SEARCH = True     # batch expansion + Fuego RAVE + pattern priors (10-0 vs the old search)
+USE_MOHEX_SEARCH = True     # batch expansion + Fuego RAVE (18-2 vs the old search on 8 CPUs)
 MOHEX_RAVE_INIT = 2.12
 MOHEX_RAVE_FINAL = 830.0
 MOHEX_FPU = 0.35            # first-play urgency
