@@ -153,3 +153,13 @@ class NetValueAgent(MyAgent):
     def __init__(self, colour: Colour):
         super().__init__(colour)
         config.NET_VALUE_WEIGHT = 0.5
+
+
+class NoEarlyStopAgent(MyAgent):
+    """MyAgent that always thinks for its full budget (early stop and fast
+    decided-game moves off), to measure what stopping early saves."""
+
+    def __init__(self, colour: Colour):
+        super().__init__(colour)
+        config.USE_EARLY_STOP = False
+        config.USE_FAST_DECIDED = False
