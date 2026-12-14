@@ -6,7 +6,8 @@ Each move, in order:
 2. tactical_move     - win now or block opponent's win
 3. best_move         - MCTS search, with a fixed time per move
 
-If anything raises an exception, play a random legal move instead of crashing
+If anything raises an exception, play the move from a short Python search
+instead of crashing (a random legal move only if that fails too)
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ from agents.Group018.core import BoardState
 from agents.Group018.knowledge.opening import opening_or_swap
 from agents.Group018.knowledge.tactics import tactical_move
 from agents.Group018.search import best_move
+from agents.Group018.search.fastboard import BLUE, RED, FastBoard, coords
+from agents.Group018.search.mcts import search as py_search
 from agents.Group018.search.timeman import TimeManager
 from src.AgentBase import AgentBase
 from src.Board import Board
@@ -31,6 +34,9 @@ from src.Move import Move
 # Most thinking time per move. The time manager (search/timeman.py) may give
 # less when the clock runs low; at most ~61 of our moves on 11x11.
 MOVE_SECONDS = 1.0
+
+# Thinking time for the fallback search after an error.
+FALLBACK_SECONDS = 0.2
 
 
 class MyAgent(AgentBase):
@@ -75,8 +81,20 @@ class MyAgent(AgentBase):
             x, y = best_move(state, self._budget(board)) # Calls MCTS search
             return Move(x, y)
         except Exception:
-            # Don't crash, fall back to any legal move, but report the bug
-            print("MyAgent error, playing a random move:", file=sys.stderr)
+            # Don't crash: report the bug and play from a short Python search
+            print("MyAgent error, using the fallback search:", file=sys.stderr)
             traceback.print_exc()
-            empties = [Move(t.x, t.y) for row in board.tiles for t in row if t.colour is None]
-            return random.choice(empties)
+            return self._fallback(board)
+
+    def _fallback(self, board: Board) -> Move:
+        """Move from a short Python MCTS (no C core, no network); random if that fails too."""
+        try:
+            to_move = RED if self.colour == Colour.RED else BLUE
+            cell, _ = py_search(FastBoard.from_engine_board(board), to_move, FALLBACK_SECONDS)
+            x, y = coords(cell)
+            if board.tiles[x][y].colour is None:
+                return Move(x, y)
+        except Exception:
+            traceback.print_exc()
+        empties = [Move(t.x, t.y) for row in board.tiles for t in row if t.colour is None]
+        return random.choice(empties)

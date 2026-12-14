@@ -24,6 +24,45 @@ docker run --rm --platform linux/amd64 -v "$(pwd)":/home/hex -w /home/hex hex-bu
 `hex-build` just before making the submission `.tar`. The markers rebuild it
 with the same `build.sh` (docs/GAME.md, "Compiled code and build.sh").
 
+## Week 4: stopping early, safer fallback, clean-up (#43-#46)
+
+- **Early stop (#43):** thread 0 checks the root every 1,024 iterations. If
+  the most-visited move leads the second by more than the iterations left
+  (from the rate so far), the search stops. It can't change the chosen move,
+  it only saves time.
+- **Decided games (#44):** the search also stops once the chosen move's win
+  rate is at least 0.98 or at most 0.02. Neither stop happens before 10% of
+  the budget or 2,000 visits on the best move. Flags: `USE_EARLY_STOP`,
+  `USE_FAST_DECIDED`, `FAST_WIN_RATE`, `FAST_LOSS_RATE`.
+- **Fallback (#45):** after an error, `MyAgent` plays the move from a 0.2 s
+  Python search instead of a random move.
+- **Clean-up (#46):** removed the unused `MATCH_BUDGET_SEC` and `USE_STUDENT`;
+  `teacher_data/` and `runs/` are git-ignored.
+
+| 10 games, 1 s cap, 2 CPUs, `--workers 1` | Wins | Mean time per move |
+|---|---:|---:|
+| MyAgent (stopping on) | 5 | 0.67 s |
+| `NoEarlyStopAgent` (stopping off) | 5 | 1.09 s |
+
+38% less time per move with no visible loss in strength. The time without
+stopping is above 1 s because extend-on-unstable adds up to 50%.
+
+8 CPUs in Docker, 20 games: stopping on won 9, off won 11 (95% range for
+the win rate 23-67%), mean time per move 0.76 s against 1.13 s. Over both
+runs that is 14-16 in 30 games: no measurable strength loss. Early stop
+can't change the chosen move, but the decided-game stop trusts rollout win
+rates, which can be overconfident, so its thresholds were then raised from
+0.95 / 0.05 to 0.98 / 0.02 to only cut genuinely decided positions.
+
+To repeat on 8 CPUs in Docker:
+
+```bash
+python3 -m agents.Group018.bench.run_series \
+    --a "agents.Group018.MyAgent MyAgent" \
+    --b "agents.Group018.experiments NoEarlyStopAgent" \
+    --games 20 --workers 1 --out bench_results/early_stop.csv
+```
+
 ## Week 3c: 8-CPU results, faster moves, opening book, swap map
 
 ### Results on 8 CPUs (Docker, `bench/mohex_tests.sh`)

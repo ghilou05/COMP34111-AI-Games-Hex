@@ -239,8 +239,18 @@ typedef struct {
     int to_move, flags, nthreads;
     const float *priors;
     float prior_weight, c, rave_k;
-    double deadline;
+    double start, deadline;
 } Params;
+
+/* Stopping before the deadline (hc_set_stop). Thread 0 checks every
+   STOP_EVERY iterations; when it decides to stop, all threads finish. */
+static int ST_EARLY = 0;                  /* best move can no longer be caught */
+static float ST_WIN = 2.0f, ST_LOSS = -1.0f; /* game decided: stop if win rate >= / <= */
+static double ST_MIN_FRAC = 0.1;          /* never before this fraction of the budget */
+static int64_t ST_MIN_VISITS = 2000;      /* best move needs this many visits first */
+#define STOP_EVERY 1024
+static volatile int stop_now = 0;
+static int stopped_early = 0;
 
 /* MoHex-mode tuning (hc_set_mohex). Defaults: Benzene MoHexSearch.cpp. */
 static float MX_RAVE_INIT = 2.12f, MX_RAVE_FINAL = 830.0f, MX_FPU = 0.35f;
@@ -642,15 +652,18 @@ static void iterate_mohex(TState *t, const Params *p) {
     t->iters++;
 }
 
+static int should_stop(const Params *p);
+
 static void *worker(void *arg) {
     void **a = (void **)arg;
     TState *t = (TState *)a[0];
     const Params *p = (const Params *)a[1];
-    int it = 0, mohex = p->flags & F_MOHEX;
-    while (t->root_empty > 0 && (it == 0 || now() < p->deadline || t->pool[t->root].nchild == 0)) {
+    int it = 0, mohex = p->flags & F_MOHEX, first = t == &TS[0];
+    while (t->root_empty > 0 && (it == 0 || (!stop_now && now() < p->deadline) || t->pool[t->root].nchild == 0)) {
         if (mohex) iterate_mohex(t, p);
         else iterate(t, p);
         it++;
+        if (first && it % STOP_EVERY == 0 && should_stop(p)) stop_now = 1;
     }
     return NULL;
 }
@@ -659,6 +672,7 @@ static void run_threads(const Params *p) {
     pthread_t th[MAXT];
     void *args[MAXT][2] = {{0}};
     int started[MAXT] = {0};
+    stop_now = 0;
     for (int i = 0; i < p->nthreads; i++) { args[i][0] = &TS[i]; args[i][1] = (void *)p; }
     for (int i = 1; i < p->nthreads; i++)
         started[i] = pthread_create(&th[i], NULL, worker, args[i]) == 0;
@@ -729,6 +743,28 @@ static int most_visited(const double *visits) {
     return best;
 }
 
+/* Called by thread 0 while the others are still searching, so the counts it
+   reads can be a few iterations stale; that only makes it stop a little later. */
+static int should_stop(const Params *p) {
+    if (!ST_EARLY && ST_WIN > 1.0f && ST_LOSS < 0.0f) return 0;
+    double t = now(), used = t - p->start, total = p->deadline - p->start;
+    if (total <= 0 || used < ST_MIN_FRAC * total) return 0;
+    double visits[CELLS], wins[CELLS];
+    merge(p->nthreads, visits, wins);
+    int best = most_visited(visits);
+    if (best < 0 || visits[best] < ST_MIN_VISITS) return 0;
+    double second = 0;
+    for (int i = 0; i < CELLS; i++)
+        if (i != best && visits[i] > second) second = visits[i];
+    int64_t it = 0;
+    for (int i = 0; i < p->nthreads; i++) it += TS[i].iters;
+    double left = used > 0 ? it / used * (p->deadline - t) : 0;
+    if (ST_EARLY && visits[best] - second > left) return 1;     /* can't be caught */
+    double rate = wins[best] / visits[best];
+    if (rate >= ST_WIN || rate <= ST_LOSS) return 1;            /* game decided */
+    return 0;
+}
+
 /* -------------------------------------------------------------- the API */
 
 /*
@@ -760,8 +796,10 @@ int hc_search(const int8_t *cells, int to_move, double budget_sec, int nthreads,
     p.prior_weight = prior_weight;
     p.c = c;
     p.rave_k = rave_k;
-    p.deadline = now() + budget_sec;
+    p.start = now();
+    p.deadline = p.start + budget_sec;
     run_threads(&p);
+    stopped_early = stop_now;
 
     double visits[CELLS], wins[CELLS];
     merge(nthreads, visits, wins);
@@ -776,8 +814,10 @@ int hc_search(const int8_t *cells, int to_move, double budget_sec, int nthreads,
                 byrate = i;
             }
         if (byrate != best) {
-            p.deadline = now() + budget_sec * extend_frac;
+            p.start = now();
+            p.deadline = p.start + budget_sec * extend_frac;
             run_threads(&p);
+            stopped_early = stopped_early && stop_now;
             merge(nthreads, visits, wins);
             best = most_visited(visits);
             extended = 1;
@@ -798,6 +838,20 @@ int hc_search(const int8_t *cells, int to_move, double budget_sec, int nthreads,
     }
     return best;
 }
+
+/* Stopping before the deadline. early: stop once the most-visited root move
+   can't be overtaken in the time left. win/loss: stop once the chosen move's
+   win rate is >= win or <= loss (use win > 1, loss < 0 to turn this off).
+   Neither happens before min_frac of the budget or min_visits on the best move. */
+void hc_set_stop(int early, float win, float loss, double min_frac, int min_visits) {
+    ST_EARLY = early;
+    ST_WIN = win;
+    ST_LOSS = loss;
+    ST_MIN_FRAC = min_frac;
+    ST_MIN_VISITS = min_visits;
+}
+
+int hc_stopped_early(void) { return stopped_early; }
 
 /* MoHex-mode parameters (negative = keep the current value). */
 void hc_set_mohex(float rave_init, float rave_final, float fpu, float pb, int expand) {
