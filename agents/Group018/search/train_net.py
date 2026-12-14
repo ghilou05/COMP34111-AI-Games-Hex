@@ -78,6 +78,17 @@ def batches(idx, planes, policy, value, size, augment, device):
 
 
 def evaluate(net, idx, data, device, size=2048):
+    """Validation metrics for log.csv.
+
+    Teacher policy ``pol`` is normalised MCTS/MoHex root visits (``visits / sum(visits)``
+    in ``load()``). ``val_top1`` is **not** KL divergence: it is the fraction of positions
+    where ``logits.argmax(1) == pol.argmax(1)`` (CNN top move vs teacher's highest-visit
+    move). Ties in visits: ``argmax`` picks the first maximal index.
+
+    ``val_policy`` is mean cross-entropy ``-(pol * log_softmax(logits)).sum(1)`` (full
+    distribution). Checkpoints save when ``val_policy + value_weight * val_value``
+    improves — **not** when ``val_top1`` improves.
+    """
     net.eval()
     tot = pl = vl = top1 = 0.0
     with torch.no_grad():
@@ -103,6 +114,12 @@ def main(argv=None):
     ap.add_argument("--value-weight", type=float, default=1.0)
     ap.add_argument("--out", default="runs/net")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument(
+        "--train-fraction",
+        type=float,
+        default=1.0,
+        help="random fraction of training positions after val holdout (1.0 = all train)",
+    )
     a = ap.parse_args(argv)
 
     random.seed(a.seed)
@@ -118,9 +135,21 @@ def main(argv=None):
     held = set(ids[: max(1, len(ids) // 20)])
     val_idx = np.array([i for i, g in enumerate(games) if g in held])
     train_idx = np.array([i for i, g in enumerate(games) if g not in held])
+    n_train_full = len(train_idx)
+    if a.train_fraction < 1.0:
+        if not 0 < a.train_fraction <= 1:
+            raise ValueError("train-fraction must be in (0, 1]")
+        n_keep = max(1, int(n_train_full * a.train_fraction))
+        rng = np.random.default_rng(a.seed)
+        train_idx = rng.choice(train_idx, size=n_keep, replace=False)
     data = (planes, policy, value)
-    print(f"{len(games)} positions from {len(ids)} games ({len(train_idx)} train, {len(val_idx)} val), "
+    print(f"{len(games)} positions from {len(ids)} games ({len(train_idx)} train of {n_train_full}, "
+          f"frac={a.train_fraction}, {len(val_idx)} val), "
           f"loaded in {time.time() - t0:.0f} s, device {device}", flush=True)
+    with open(os.path.join(a.out, "scaling_meta.txt"), "w") as mf:
+        mf.write(f"n_train={len(train_idx)}\nn_train_full={n_train_full}\n")
+        mf.write(f"n_val={len(val_idx)}\nn_total={len(games)}\n")
+        mf.write(f"train_fraction={a.train_fraction}\nseed={a.seed}\n")
 
     net = HexNet(a.blocks, a.filters, a.value_hidden).to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=a.wd)

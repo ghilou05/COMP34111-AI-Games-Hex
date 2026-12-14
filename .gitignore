@@ -145,6 +145,10 @@ venv.bak/
 .dmypy.json
 dmypy.json
 
+# Teacher data archives (see data/README.md)
+/data/*.zip
+/data/*.jsonl
+
 # Pyre type checker
 .pyre/
 

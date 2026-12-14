@@ -1,4 +1,6 @@
 import argparse
+import csv
+import time
 from pathlib import Path
 
 import torch
@@ -34,7 +36,8 @@ def calculate_loss(model, states, target_policies, target_values):
 
     total_loss = policy_loss + value_loss
 
-    # Metrics for monitoring learning.
+    # val_top1 in log.csv (as policy_accuracy): CNN top legal move vs teacher top visit
+    # (argmax of normalised visits in JSONL). Not KL — that is policy_loss above.
     with torch.no_grad():
         predicted_moves = masked_logits.argmax(dim=1)
         target_moves = target_policies.argmax(dim=1)
@@ -139,6 +142,10 @@ def train(data_path, checkpoint_path, epochs=50, batch_size=128, learning_rate=0
 
     print(f"Using device: {device}")
 
+    checkpoint_path = Path(checkpoint_path)
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path = checkpoint_path.parent / "log.csv"
+
     # Load and split MCTS training records.
     train_loader, val_loader, _ = create_dataloaders(data_path, batch_size=batch_size, seed=42)
 
@@ -149,38 +156,57 @@ def train(data_path, checkpoint_path, epochs=50, batch_size=128, learning_rate=0
 
     best_val_loss = float("inf")
     epochs_without_improvement = 0
+    t0 = time.time()
 
-    for epoch in range(1, epochs + 1):
-        train_metrics = run_epoch(model, train_loader, device, optimizer)
-
-        val_metrics = run_epoch(model, val_loader, device)
-
-        print(
-            f"Epoch {epoch:02d}/{epochs} | "
-            f"Train: {train_metrics['loss']:.4f} | "
-            f"Val: {val_metrics['loss']:.4f} | "
-            f"Policy acc: {val_metrics['policy_accuracy']:.2%} | "
-            f"Value acc: {val_metrics['value_accuracy']:.2%}"
+    with open(log_path, "w", newline="") as logf:
+        log = csv.writer(logf)
+        # Same columns as agents.Group018.search.train_net for cross-track comparison.
+        log.writerow(
+            ["epoch", "train_policy", "train_value", "val_policy", "val_value", "val_top1", "seconds"]
         )
 
-        # Keep the weights with the best validation loss.
-        if val_metrics["loss"] < best_val_loss:
-            best_val_loss = val_metrics["loss"]
-            epochs_without_improvement = 0
+        for epoch in range(1, epochs + 1):
+            train_metrics = run_epoch(model, train_loader, device, optimizer)
 
-            save_checkpoint( model, checkpoint_path, epoch, best_val_loss)
-            print("  Saved best checkpoint")
+            val_metrics = run_epoch(model, val_loader, device)
 
-        else:
-            epochs_without_improvement += 1
+            row = [
+                epoch,
+                train_metrics["policy_loss"],
+                train_metrics["value_loss"],
+                val_metrics["policy_loss"],
+                val_metrics["value_loss"],
+                val_metrics["policy_accuracy"],
+                round(time.time() - t0),
+            ]
+            log.writerow(row)
+            logf.flush()
 
-        # Stop if validation performance stops improving.
-        if epochs_without_improvement >= patience:
-            print("Early stopping triggered")
-            break
+            print(
+                f"epoch {epoch}: train policy {row[1]:.3f} value {row[2]:.3f} | "
+                f"val policy {row[3]:.3f} value {row[4]:.3f} top-1 {row[5]:.1%}",
+                flush=True,
+            )
+
+            # best.pt: lowest val policy_loss + value_loss (not highest val_top1).
+            if val_metrics["loss"] < best_val_loss:
+                best_val_loss = val_metrics["loss"]
+                epochs_without_improvement = 0
+
+                save_checkpoint(model, checkpoint_path, epoch, best_val_loss)
+                print("  Saved best checkpoint", flush=True)
+
+            else:
+                epochs_without_improvement += 1
+
+            # Stop if validation performance stops improving.
+            if epochs_without_improvement >= patience:
+                print("Early stopping triggered", flush=True)
+                break
 
     print(f"Best validation loss: {best_val_loss:.4f}")
     print(f"Checkpoint: {checkpoint_path}")
+    print(f"Metrics log: {log_path}")
 
 
 if __name__ == "__main__":
